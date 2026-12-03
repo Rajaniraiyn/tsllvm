@@ -25,13 +25,25 @@ static tsv call_site_function_name(const uint8_t *site) {
                 : TSV_NULL;
 }
 
+static tsv call_site_coordinate(const uint8_t *site, size_t offset,
+                                uint32_t absent) {
+  uint32_t coordinate = tsllvm_source_read_u32(site + offset);
+  return coordinate == absent ? TSV_NULL : from_d(coordinate);
+}
+
 #define CALL_SITE_METHODS(METHOD)                                              \
   METHOD(getColumnNumber,                                                      \
          from_d(tsllvm_source_read_u32(site + TSLLVM_STACK_COLUMN)))           \
+  METHOD(getEnclosingColumnNumber,                                             \
+         call_site_coordinate(site, TSLLVM_STACK_ENCLOSING_COLUMN, 0))         \
+  METHOD(getEnclosingLineNumber,                                               \
+         call_site_coordinate(site, TSLLVM_STACK_ENCLOSING_LINE, 0))           \
   METHOD(getFileName, call_site_file(site))                                    \
   METHOD(getFunctionName, call_site_function_name(site))                       \
   METHOD(getLineNumber,                                                        \
          from_d(tsllvm_source_read_u32(site + TSLLVM_STACK_LINE)))             \
+  METHOD(getPosition,                                                          \
+         call_site_coordinate(site, TSLLVM_STACK_POSITION, UINT32_MAX))        \
   METHOD(getScriptNameOrSourceURL, call_site_file(site))                       \
   METHOD(isAsync,                                                              \
          from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \

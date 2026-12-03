@@ -8,6 +8,24 @@ typedef struct {
 // The dispatcher owns this external frame after taking its reaction.
 static _Thread_local tsasync_frame *active_await_frame;
 
+static tspromise *active_async_stack_result(void) {
+  return active_await_frame ? active_await_frame->result : NULL;
+}
+
+static const uint8_t *next_async_stack_site(tspromise **result) {
+  const tspromise *promise = *result;
+  if (!promise || promise->state != PROMISE_PENDING ||
+      !promise->reactions.first ||
+      promise->reactions.first != promise->reactions.last)
+    return NULL;
+  const tsreaction *reaction = (const tsreaction *)promise->reactions.first;
+  if (reaction->kind != DELIVER_ASYNC_STACK_FRAME)
+    return NULL;
+  const tsasync_frame *parent = reaction->target;
+  *result = parent->result;
+  return ((const tsawait_reaction *)reaction)->site;
+}
+
 tsresume_frame *tsllvm_rt_async_frame(tsresume resume, uint64_t slots,
                                       const uint8_t *edges) {
   size_t bytes = frame_slot_bytes(slots, sizeof(tsasync_frame));
@@ -57,6 +75,17 @@ tsv tsllvm_rt_async_park(tsresume_frame *frame, tsv value, uint64_t state) {
   tsasync_frame *owner =
       (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
   subscribe_await(value, DELIVER_ASYNC_FRAME, async_resume_delivery, owner);
+  return TSV_UNDEFINED;
+}
+
+tsv tsllvm_rt_async_park_at(tsresume_frame *frame, tsv value, uint64_t state,
+                            const uint8_t *site) {
+  frame->state = state;
+  tsasync_frame *owner =
+      (tsasync_frame *)((char *)frame - offsetof(tsasync_frame, frame));
+  tsreaction *reaction = subscribe_await(value, DELIVER_ASYNC_STACK_FRAME,
+                                         async_resume_delivery, owner);
+  ((tsawait_reaction *)reaction)->site = site;
   return TSV_UNDEFINED;
 }
 

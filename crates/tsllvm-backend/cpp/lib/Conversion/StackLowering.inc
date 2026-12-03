@@ -33,6 +33,12 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
     if (op.getConstructorFrame())
       flags |= TSLLVM_STACK_CONSTRUCTOR;
     tsllvm_source_write_u32(fields + TSLLVM_STACK_FLAGS, flags);
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_POSITION,
+                            op.getUtf16Position().value_or(UINT32_MAX));
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_ENCLOSING_LINE,
+                            op.getEnclosingLine().value_or(0));
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_ENCLOSING_COLUMN,
+                            op.getEnclosingColumn().value_or(0));
     row.append(name.data(), name.size());
     row.append(file.data(), file.size());
     rw.replaceOp(op, rt.bytesPtr(rw, source, row));

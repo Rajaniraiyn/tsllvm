@@ -2,6 +2,7 @@
 // RUN: %tsllvm build %e2e/async/async-order.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=ABI
 // RUN: %tsllvm build %e2e/async/async-generators.js --emit=mlir-llvm -o - | FileCheck %s --check-prefix=GEN
 // RUN: %tsllvm build %e2e/async/async-import/main.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=IMPORT
+// RUN: %tsllvm build %e2e/control/error-stack-async-ancestry.mjs --emit=mlir-llvm -o - | FileCheck %s --check-prefix=STACK
 // RUN: %tsllvm build %e2e/iterators/generators.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=SYNC
 // RUN: %tsllvm build %e2e/objects/core_constructor_watchpoints.js --emit=llvm-ir -O0 -o - | FileCheck %s --check-prefix=SYNC
 // SPLIT-DAG: dyn.async.frame
@@ -15,6 +16,7 @@
 // ABI-DAG: llvm.call @tsllvm_rt_async_frame
 // ABI-DAG: llvm.call @tsllvm_rt_async_park({{.*}}) : (!llvm.ptr, i64, i64) -> i64
 // ABI-DAG: llvm.call @tsllvm_rt_async_drain({{.*}}) : (i64) -> ()
+// STACK: llvm.call @tsllvm_rt_async_park_at({{.*}}) : (!llvm.ptr, i64, i64, !llvm.ptr) -> i64
 // GEN-DAG: llvm.call @tsllvm_rt_async_generator_create
 // GEN-DAG: llvm.call @tsllvm_rt_async_generator_frame_ref({{.*}}) : (i64) -> !llvm.ptr
 // GEN-DAG: llvm.call @tsllvm_rt_async_iterator_open
@@ -40,7 +42,7 @@
 // PRIVATE-NOT: tsllvm_rt_async_park
 // GUARD-DAG: llvm.call @tsllvm_rt_await_pristine
 // GUARD-DAG: llvm.call @tsllvm_rt_await_prepare
-// GUARD-DAG: llvm.call @tsllvm_rt_async_park({{.*}}) : (!llvm.ptr, i64, i64) -> i64
+// GUARD-DAG: llvm.call @tsllvm_rt_async_park_at({{.*}}) : (!llvm.ptr, i64, i64, !llvm.ptr) -> i64
 
 // RUN: %tsllvm emit-mlir %e2e/async/async-block-declaration.js | FileCheck %s --check-prefix=BLOCK-DECL
 // BLOCK-DECL-LABEL: func.func @tsjs_main()

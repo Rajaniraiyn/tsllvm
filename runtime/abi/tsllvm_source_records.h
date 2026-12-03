@@ -7,13 +7,16 @@
 // Private LLVM constants have byte alignment. Both kinds of source record
 // store their integer fields in little-endian order on every target.
 enum {
-  // Logical frame: name length, line, column, flags, WTF-8 name, terminated
-  // path.
+  // Logical frame: source and enclosing function coordinates, flags,
+  // WTF-8 name, terminated path.
   TSLLVM_STACK_NAME_LENGTH = 0,
   TSLLVM_STACK_LINE = 4,
   TSLLVM_STACK_COLUMN = 8,
   TSLLVM_STACK_FLAGS = 12,
-  TSLLVM_STACK_NAME = 16,
+  TSLLVM_STACK_POSITION = 16,
+  TSLLVM_STACK_ENCLOSING_LINE = 20,
+  TSLLVM_STACK_ENCLOSING_COLUMN = 24,
+  TSLLVM_STACK_NAME = 28,
   // Fatal throw site: excerpt length followed by UTF-8 excerpt bytes.
   TSLLVM_THROW_EXCERPT_LENGTH = 0,
   TSLLVM_THROW_EXCERPT = 4,

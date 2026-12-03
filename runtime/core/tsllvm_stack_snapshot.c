@@ -192,20 +192,23 @@ static tsv stack_capture_limit(tsv constructor) {
   return TSV_UNDEFINED;
 }
 
-static const tsstack_frame *first_stack_frame(tsv skip) {
+static const tsstack_frame *first_stack_frame(tsv skip, tspromise **async) {
   if (!is_function(skip) || is_proxy(skip) ||
       bound_target(skip) != TSV_UNDEFINED)
     return stack_top;
   for (const tsstack_frame *frame = stack_top; frame; frame = frame->caller)
     if (frame->identity == skip)
       return frame->caller;
+  *async = NULL;
   return NULL;
 }
 
 static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   bool enabled = is_num(limit);
   double remaining = enabled ? trunc(to_d(limit)) : 0;
-  const tsstack_frame *first = remaining > 0 ? first_stack_frame(skip) : NULL;
+  tspromise *async = active_async_stack_result();
+  const tsstack_frame *first =
+      remaining > 0 ? first_stack_frame(skip, &async) : NULL;
   size_t count = 0;
   for (const tsstack_frame *frame = first; frame && remaining > 0;
        frame = frame->caller) {
@@ -213,6 +216,12 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
       ++count;
       --remaining;
     }
+  }
+  size_t sync_count = count;
+  for (tspromise *cursor = async;
+       remaining > 0 && next_async_stack_site(&cursor);) {
+    ++count;
+    --remaining;
   }
 
   if (count > (SIZE_MAX - sizeof(tsstack_snapshot)) / sizeof(const uint8_t *))
@@ -222,9 +231,12 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
   stack->formatted = enabled ? TSV_HOLE : TSV_UNDEFINED;
   stack->count = count;
   size_t i = 0;
-  for (const tsstack_frame *frame = first; i < count; frame = frame->caller)
+  for (const tsstack_frame *frame = first; i < sync_count;
+       frame = frame->caller)
     if (frame->site)
       stack->sites[i++] = frame->site;
+  for (; i < count; ++i)
+    stack->sites[i] = next_async_stack_site(&async);
   return stack;
 }
 
@@ -282,5 +294,7 @@ static tsv error_capture_stack_trace(tsv self, tsv receiver, const tsv *args,
 }
 
 static tsv make_error_capture_stack_trace(void) {
+  if (!RT_LINKED(TSLLVM_LINK_STACKS))
+    return TSV_UNDEFINED;
   return native(error_capture_stack_trace, "captureStackTrace", 2);
 }

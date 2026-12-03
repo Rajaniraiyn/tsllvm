@@ -101,11 +101,12 @@ static LogicalResult splitActivation(Operation *start, Block *body,
       result = dyn::FrameSuspendOp::create(builder, site, valueType, frame,
                                            yield.getValue(), nextState,
                                            yield.getTransferAttr());
-    else
-      result = dyn::AsyncParkOp::create(builder, site, valueType, frame,
-                                        cast<dyn::AwaitOp>(suspend).getValue(),
-                                        nextState,
-                                        builder.getBoolAttr(asyncGenerator));
+    else {
+      auto await = cast<dyn::AwaitOp>(suspend);
+      result = dyn::AsyncParkOp::create(
+          builder, site, valueType, frame, await.getValue(), nextState,
+          builder.getBoolAttr(asyncGenerator), await.getSite());
+    }
     func::ReturnOp::create(builder, site, result);
     suspend->erase();
   }

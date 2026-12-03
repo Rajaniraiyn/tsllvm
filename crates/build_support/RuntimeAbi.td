@@ -170,6 +170,9 @@ def tsllvm_rt_async_iterator_open :
     RuntimeEntry<ABI_tsasync_iterator_Ptr, [ABI_tsv, ABI_const_char_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_async_iterator_result : RuntimeEntry<ABI_tsv, [ABI_tsv]>;
 def tsllvm_rt_async_park : RuntimeEntry<ABI_tsv, [ABI_tsresume_frame_Ptr, ABI_tsv, ABI_uint64_t]>;
+def tsllvm_rt_async_park_at :
+    RuntimeEntry<ABI_tsv, [ABI_tsresume_frame_Ptr, ABI_tsv, ABI_uint64_t,
+                           ABI_const_uint8_t_Ptr]>;
 def tsllvm_rt_async_rejected : RuntimeEntry<ABI_tsv, [ABI_tsv]>;
 def tsllvm_rt_async_run : RuntimeEntry<ABI_tsv, [ABI_tsresume_frame_Ptr]>;
 def tsllvm_rt_await_prepare : RuntimeEntry<ABI_tsv, [ABI_tsv]>;

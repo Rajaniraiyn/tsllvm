@@ -10,9 +10,9 @@ def Dyn_AwaitPrepareOp : Dyn_Op<"await.prepare"> {
 }
 
 def Dyn_AwaitOp : Dyn_Op<"await", [Terminator]> {
-  let arguments = (ins Dyn_ValueType:$value);
+  let arguments = (ins Dyn_ValueType:$value, Optional<Dyn_StackPCType>:$site);
   let successors = (successor AnySuccessor:$resume);
-  let assemblyFormat = "$value `,` $resume attr-dict";
+  let assemblyFormat = "$value `,` $resume (`at` $site^)? attr-dict";
 }
 
 def Dyn_AsyncFrameOp : Dyn_Op<"async.frame"> {
@@ -29,9 +29,9 @@ def Dyn_AsyncRunOp : Dyn_Op<"async.run"> {
 
 def Dyn_AsyncParkOp : Dyn_Op<"async.park"> {
   let arguments = (ins Dyn_RefType:$frame, Dyn_ValueType:$value, I64Attr:$state,
-                       BoolAttr:$generator);
+                       BoolAttr:$generator, Optional<Dyn_StackPCType>:$site);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$frame `,` $value `,` $state attr-dict";
+  let assemblyFormat = "$frame `,` $value `,` $state (`at` $site^)? attr-dict";
 }
 
 def Dyn_AsyncFunctionOp : Dyn_Op<"async.function"> {

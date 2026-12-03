@@ -7,19 +7,24 @@ pub(crate) struct CompileError {
     pub message: String,
 }
 
-pub(crate) struct LineIndex(Vec<usize>);
+pub(crate) struct LineIndex(Vec<(usize, usize)>);
 
 impl LineIndex {
     pub(crate) fn new(source: &str) -> Self {
-        let mut starts = vec![0];
+        let mut starts = vec![(0, 0)];
+        let mut utf16 = 0;
         let mut chars = source.char_indices().peekable();
         while let Some((offset, ch)) = chars.next() {
+            utf16 += ch.len_utf16();
             match ch {
                 '\r' if chars.peek().is_some_and(|&(_, next)| next == '\n') => {
                     chars.next();
-                    starts.push(offset + 2);
+                    utf16 += 1;
+                    starts.push((offset + 2, utf16));
                 }
-                '\n' | '\r' | '\u{2028}' | '\u{2029}' => starts.push(offset + ch.len_utf8()),
+                '\n' | '\r' | '\u{2028}' | '\u{2029}' => {
+                    starts.push((offset + ch.len_utf8(), utf16));
+                }
                 _ => {}
             }
         }
@@ -27,8 +32,8 @@ impl LineIndex {
     }
 
     pub(crate) fn location(&self, offset: usize) -> (usize, usize) {
-        let line = self.0.partition_point(|&start| start <= offset);
-        (line, offset - self.0[line - 1] + 1)
+        let line = self.0.partition_point(|&(start, _)| start <= offset);
+        (line, offset - self.0[line - 1].0 + 1)
     }
 
     pub(crate) fn position<'a>(&self, path: &'a Path, offset: usize) -> Position<'a> {
@@ -38,13 +43,14 @@ impl LineIndex {
 
     pub(crate) fn source_line<'a>(&self, source: &'a str, offset: usize) -> SourceLine<'a> {
         let (number, column) = self.location(offset.min(source.len()));
-        let start = self.0[number - 1];
-        let end = self.0.get(number).copied().unwrap_or(source.len());
+        let (start, utf16_start) = self.0[number - 1];
+        let end = self.0.get(number).map_or(source.len(), |&(end, _)| end);
         let text = source[start..end].trim_end_matches(['\r', '\n', '\u{2028}', '\u{2029}']);
         SourceLine {
             number,
             text,
             byte_column: column,
+            utf16_start,
         }
     }
 
@@ -79,6 +85,7 @@ pub(crate) struct SourceLine<'a> {
     pub(crate) number: usize,
     pub(crate) text: &'a str,
     byte_column: usize,
+    pub(crate) utf16_start: usize,
 }
 
 impl<'a> SourceLine<'a> {

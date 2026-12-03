@@ -104,7 +104,7 @@ impl FnGen<'_, '_, '_> {
         }
         if let Some(prepared) = self.private_await(&node.argument)? {
             self.module_await_location(node.span);
-            return Ok(self.await_prepared(&prepared));
+            return Ok(self.await_prepared(&prepared, Some(node.span)));
         }
         let value = self.expr(&node.argument)?;
         Ok(self.await_value_at(&value, Some(node.span)))
@@ -122,13 +122,17 @@ impl FnGen<'_, '_, '_> {
         if let Some(span) = span {
             self.module_await_location(span);
         }
-        self.await_prepared(&prepared)
+        self.await_prepared(&prepared, span)
     }
 
-    fn await_prepared(&mut self, prepared: &str) -> String {
+    fn await_prepared(&mut self, prepared: &str, span: Option<Span>) -> String {
         let resume = self.block();
+        let site = span
+            .filter(|_| !self.m.fns[self.idx].is_generator())
+            .and_then(|span| self.stack_site(span, true))
+            .map_or_else(String::new, |site| format!(" at {site}"));
         self.term(format!(
-            "{dyn_op_await} {prepared}, {resume}",
+            "{dyn_op_await} {prepared}, {resume}{site}",
             dyn_op_await = crate::dyn_ops::DynOp::Await
         ));
         let (kind, input) = self.resume_block(&resume);

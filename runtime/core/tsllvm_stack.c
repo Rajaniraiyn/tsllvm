@@ -11,6 +11,11 @@ _Static_assert(_Alignof(tsstack_frame) <= 8,
                "logical frame alignment exceeds its compiler allocation");
 
 static _Thread_local const tsstack_frame *TSLLVM_NULLABLE stack_top;
+typedef struct tspromise tspromise;
+
+static tspromise *TSLLVM_NULLABLE active_async_stack_result(void);
+static const uint8_t *TSLLVM_NULLABLE
+next_async_stack_site(tspromise * TSLLVM_NULLABLE * TSLLVM_NONNULL result);
 
 void tsllvm_rt_stack_enter(tsstack_frame *TSLLVM_NONNULL frame,
                            const uint8_t *TSLLVM_NULLABLE site, tsv identity) {

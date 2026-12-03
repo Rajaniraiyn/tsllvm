@@ -152,6 +152,8 @@ and suspension. The LLVM lowering can represent the PC as an address into
 read-only, independently discardable records derived from MLIR locations.
 Keep the source line and column separate from the frame's display name and
 use Node's UTF-16 column when it differs from the compiler's byte column.
+Record the UTF-16 offset into the script and the enclosing function's
+coordinates for CallSite introspection.
 The host supplies display names and paths for frames whose formatting depends
 on the calling form or the loader. Capture these PCs at Error construction
 and defer formatting to stack access. Async ancestry, host frames and stack
@@ -164,10 +166,16 @@ construction when a module in the graph can observe a stack or uses an
 unresolved computed member. It publishes the caller's site after argument
 evaluation, using the property token for member calls and the `new` token
 for construction.
+The executable linker can omit automatic capture and the capture method
+when the program has no logical sites, explicit capture, or lookup that
+could expose the method.
 Lowering reserves space in the calling activation, including for a call in
 a loop. The caller restores the prior scope before dispatching a normal
 or exceptional completion. A scope ends before suspension. Async ancestry
 comes from the Promise reaction records described in the async design.
+An observed async function's await reaction stores its source PC. During
+resumption, capture follows the result Promise through pending, single
+await reactions and stops at a settled Promise or any other reaction shape.
 Capture copies the bounded sequence of read-only PCs into managed storage
 owned by a private slot on the target. A configurable, non-enumerable
 `stack` accessor formats the captured PCs on first access and caches the
