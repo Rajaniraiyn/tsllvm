@@ -201,7 +201,8 @@ jobs:
     needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'difftest')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Five minutes for setup and cleanup, in addition to both checks.
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -217,6 +218,7 @@ jobs:
         with:
           tools: node npm:tsrs
       - name: Compare against Node
+        timeout-minutes: 5
         env:
           OPT: ${{ matrix.opt }}
           ENCODING: ${{ matrix.encoding }}
@@ -224,6 +226,7 @@ jobs:
         run: mise run --skip-deps difftest -- --opt "$OPT" --value-encoding "$ENCODING" --shard "$SHARD"
       - name: Check decoded String facts against Node
         if: matrix.llvmFacts
+        timeout-minutes: 2
         env:
           OPT: ${{ matrix.opt }}
           ENCODING: ${{ matrix.encoding }}
@@ -263,7 +266,8 @@ jobs:
       max-parallel: 8
       matrix: ${{ fromJSON(inputs.fuzz-sweep && '{"encoding":["nanbox","jsc"],"shard":[0,1,2,3,4,5,6,7]}' || '{"encoding":["smoke"],"shard":[0]}') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    # Five minutes for setup, cache restore and upload, plus the selected steps.
+    timeout-minutes: ${{ inputs.fuzz-sweep && 8 || 18 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/use-compiler
@@ -276,6 +280,7 @@ jobs:
           tools: ${{ inputs.fuzz-sweep && 'node' || 'node npm:tsrs' }}
       - name: Sweep differential fuzz seeds
         if: inputs.fuzz-sweep
+        timeout-minutes: 3
         env:
           ENCODING: ${{ matrix.encoding }}
           SHARD: ${{ matrix.shard }}
@@ -291,27 +296,34 @@ jobs:
           if-no-files-found: ignore
       - name: Fuzz BigInt against Node.js
         if: ${{ !inputs.fuzz-sweep }}
+        timeout-minutes: 1
         run: mise run fuzz:bigint -- --cases 96
       - name: Differential async schedules
         if: ${{ !cancelled() && !inputs.fuzz-sweep }}
+        timeout-minutes: 1
         run: mise run --skip-deps difftest:async
       - name: Smoke test optimized whole-runtime bitcode
         if: ${{ !cancelled() && !inputs.fuzz-sweep }}
+        timeout-minutes: 2
         run: mise run --skip-deps difftest:bitcode
       - name: Fuzz generated programs against Node.js
         if: ${{ !cancelled() && !inputs.fuzz-sweep }}
+        timeout-minutes: 1
         run: mise run --skip-deps fuzz -- --cases 4 --budget-ms 45000 --reduce-attempts 24
       - name: Benchmark guarded subtraction and BigInt
         if: ${{ !cancelled() && !inputs.fuzz-sweep }}
+        timeout-minutes: 1
         run: |
           mise run --skip-deps bench -- --runs 7 --filter '{hinted-subtraction,bigint}.js'
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
       - name: Check heap ceiling and report collection costs
         if: ${{ !cancelled() && !inputs.fuzz-sweep }}
+        timeout-minutes: 3
         shell: bash
         run: mise run --skip-deps test:gc | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Check the corpus baseline only grows
         if: needs.plan.outputs.base
+        timeout-minutes: 1
         run: mise run baseline:check -- ${{ needs.plan.outputs.base }} conformance/corpus.txt
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !inputs.fuzz-sweep }}
@@ -324,6 +336,7 @@ jobs:
         run: mise run --skip-deps corpus
       - name: Check executable sizes
         if: ${{ !cancelled() && !inputs.fuzz-sweep }}
+        timeout-minutes: 1
         shell: bash
         run: mise run size:check | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Upload corpus reports
