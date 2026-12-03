@@ -430,17 +430,23 @@ jobs:
       - uses: ./.github/actions/use-compiler
       - uses: ./.github/actions/mise
         with:
-          tools: node npm:tsrs
+          tools: ${{ contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench-lto') && 'node npm:tsrs conda:mlir conda:clang-23' || 'node npm:tsrs' }}
       - name: Benchmark both value encodings
         run: |
           mise run --skip-deps bench
           cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare LLVM link and profile pipelines
+        if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench-lto')
+        shell: bash
+        run: mise run --skip-deps bench:lto | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: value-encoding-benchmarks
           path: |
             out/bench.md
             out/bench.json
+            out/bench-lto.md
+            out/bench-lto.json
           if-no-files-found: error
 
   ci-ok:
