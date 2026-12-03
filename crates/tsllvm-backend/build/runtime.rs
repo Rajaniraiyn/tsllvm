@@ -68,7 +68,8 @@ impl Compiler {
             .flag("-Wnullable-to-nonnull-conversion")
             .flag("-ffp-contract=off")
             .include(&sources.ryu)
-            .file(sources.root.join("tsllvm_rt.c"));
+            .file(sources.root.join("tsllvm_rt.c"))
+            .file(sources.root.join(runtime_clang::FDLIBM_SOURCE));
         if let Some(sdk) = &self.sdk {
             console.flag("-isysroot").flag(sdk);
         }
@@ -150,16 +151,17 @@ impl Compiler {
         }
         run(&mut decimal);
 
-        let native_fdlibm = (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")).then(|| {
-            let object = out.join("tsllvm_fdlibm.o");
-            run(Command::new(&self.clang)
-                .args(runtime_clang::FLAGS)
-                .arg("-c")
-                .arg(sources.root.join(runtime_clang::FDLIBM_SOURCE))
-                .arg("-o")
-                .arg(&object));
-            object
-        });
+        let native_fdlibm =
+            (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")).then(|| {
+                let object = out.join("tsllvm_fdlibm.o");
+                run(Command::new(&self.clang)
+                    .args(runtime_clang::FLAGS)
+                    .arg("-c")
+                    .arg(sources.root.join(runtime_clang::FDLIBM_SOURCE))
+                    .arg("-o")
+                    .arg(&object));
+                object
+            });
 
         for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
             let compile_runtime = |source| {
