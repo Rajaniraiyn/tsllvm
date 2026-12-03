@@ -127,6 +127,17 @@ impl Module<'_, '_> {
             && !self.fns[idx].lexical_function()
             && (self.fns[idx].class.new_target || self.records_constructor_kind(idx))
     }
+
+    fn passes_stack_receiver(&self, idx: usize) -> bool {
+        self.tracks_function_identity(idx)
+            && !self.is_strict(idx)
+            && !self.fns[idx].lexical_function()
+            && !self.is_direct_literal(idx)
+    }
+
+    pub(super) fn passes_receiver(&self, idx: usize) -> bool {
+        self.fns[idx].takes_receiver() || self.passes_stack_receiver(idx)
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -168,8 +179,13 @@ impl FnGen<'_, '_, '_> {
             ));
         }
         let identity = if self.stack_identity { " as %self" } else { "" };
+        let receiver = if self.m.passes_stack_receiver(self.idx) {
+            " with %receiver"
+        } else {
+            ""
+        };
         let frame = self.op(format!(
-            "{op} {site}{identity}",
+            "{op} {site}{identity}{receiver}",
             op = crate::dyn_ops::DynOp::StackEnter
         ));
         let result = self.op(text);
@@ -224,6 +240,11 @@ impl FnGen<'_, '_, '_> {
             FrameKind::Constructor => ", constructor_frame",
             FrameKind::Async => ", async_frame",
         };
+        let strict_attr = if self.m.is_strict(self.idx) {
+            ", strict_frame"
+        } else {
+            ""
+        };
         let entry_attr = if self.idx == 0
             && !async_frame
             && self.m.linked.as_ref().is_none_or(|linked| linked.id == 0)
@@ -250,7 +271,7 @@ impl FnGen<'_, '_, '_> {
         Some(self.op(format!(
             "{op} {name}, loc({location}) {{utf16_column = {column} : i32, \
              utf16_position = {position} : i32, enclosing_line = {enclosing_line} : i32, \
-             enclosing_column = {enclosing_column} : i32{frame_attr}{entry_attr}{excerpt}}}",
+             enclosing_column = {enclosing_column} : i32{frame_attr}{entry_attr}{strict_attr}{excerpt}}}",
             op = crate::dyn_ops::DynOp::StackSite
         )))
     }

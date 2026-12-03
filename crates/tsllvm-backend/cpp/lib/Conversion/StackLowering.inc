@@ -37,6 +37,8 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
       flags |= TSLLVM_STACK_COMMONJS_ENTRY;
     if (op.getEsmEntry())
       flags |= TSLLVM_STACK_ESM_ENTRY;
+    if (op.getStrictFrame())
+      flags |= TSLLVM_STACK_STRICT;
     tsllvm_source_write_u32(fields + TSLLVM_STACK_FLAGS, flags);
     tsllvm_source_write_u32(fields + TSLLVM_STACK_POSITION,
                             op.getUtf16Position().value_or(UINT32_MAX));
@@ -78,8 +80,12 @@ struct StackEnterLowering : RtPattern<dyn::StackEnterOp> {
     Value identity = adaptor.getIdentity();
     if (!identity)
       identity = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
-    rt.call(rw, loc, "tsllvm_rt_stack_enter",
-            {frame, adaptor.getSite(), identity});
+    if (Value receiver = adaptor.getReceiver())
+      rt.call(rw, loc, "tsllvm_rt_stack_enter_with_receiver",
+              {frame, adaptor.getSite(), identity, receiver});
+    else
+      rt.call(rw, loc, "tsllvm_rt_stack_enter",
+              {frame, adaptor.getSite(), identity});
     rw.replaceOp(op, frame);
     return success();
   }

@@ -1,4 +1,6 @@
 STATIC_STR(call_site_key, "[[CallSiteInfo]]")
+STATIC_STR(call_site_function_key, "[[CallSiteFunction]]")
+STATIC_STR(call_site_receiver_key, "[[CallSiteReceiver]]")
 STATIC_STR(call_site_prototype_key, "[[CallSitePrototype]]")
 
 static const uint8_t *call_site_record(tsv receiver, const char *method) {
@@ -30,6 +32,12 @@ static tsv call_site_coordinate(const uint8_t *site, size_t offset,
   return coordinate == absent ? TSV_NULL : from_d(coordinate);
 }
 
+static tsv call_site_value(tsv receiver, tsstr *key) {
+  tsprivate *slot =
+      find_private(as_object(receiver)->private_elements, TSV_UNDEFINED, key);
+  return slot ? slot->value : TSV_UNDEFINED;
+}
+
 #define CALL_SITE_METHODS(METHOD)                                              \
   METHOD(getColumnNumber,                                                      \
          from_d(tsllvm_source_read_u32(site + TSLLVM_STACK_COLUMN)))           \
@@ -38,12 +46,14 @@ static tsv call_site_coordinate(const uint8_t *site, size_t offset,
   METHOD(getEnclosingLineNumber,                                               \
          call_site_coordinate(site, TSLLVM_STACK_ENCLOSING_LINE, 0))           \
   METHOD(getFileName, call_site_file(site))                                    \
+  METHOD(getFunction, call_site_value(receiver, call_site_function_key()))     \
   METHOD(getFunctionName, call_site_function_name(site))                       \
   METHOD(getLineNumber,                                                        \
          from_d(tsllvm_source_read_u32(site + TSLLVM_STACK_LINE)))             \
   METHOD(getPosition,                                                          \
          call_site_coordinate(site, TSLLVM_STACK_POSITION, UINT32_MAX))        \
   METHOD(getScriptNameOrSourceURL, call_site_file(site))                       \
+  METHOD(getThis, call_site_value(receiver, call_site_receiver_key()))         \
   METHOD(isAsync,                                                              \
          from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
                    TSLLVM_STACK_ASYNC))                                        \
@@ -101,11 +111,18 @@ static tsv make_call_site_prototype(void) {
 
 #undef CALL_SITE_METHODS
 
-static tsv make_call_site(tsv prototype, const uint8_t *site) {
+static tsv make_call_site(tsv prototype, const uint8_t *site, tsv function,
+                          tsv receiver) {
   tsv frame = object_new(prototype, TSV_HEAP_OBJECT);
   tsprivate *slot =
       add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
                   call_site_key(), PRIVATE_CALL_SITE, TSV_UNDEFINED);
   slot->call_site = site;
+  if (function != TSV_UNDEFINED)
+    add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
+                call_site_function_key(), PRIVATE_FIELD, function);
+  if (receiver != TSV_UNDEFINED)
+    add_private(&as_object(frame)->private_elements, TSV_UNDEFINED,
+                call_site_receiver_key(), PRIVATE_FIELD, receiver);
   return frame;
 }

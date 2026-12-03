@@ -119,7 +119,7 @@ static RT_NORETURN RT_COLD void report_error_stack(tsv value,
   if (esm_startup && has_frames) {
     tsprivate *slot = own_stack_slot(as_object(value));
     if (slot && slot->stack->count) {
-      const uint8_t *site = slot->stack->sites[0];
+      const uint8_t *site = slot->stack->frames[0].site;
       size_t captured =
           tsllvm_source_read_u32(site + TSLLVM_STACK_EXCERPT_LENGTH);
       if (captured) {

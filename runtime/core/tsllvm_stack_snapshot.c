@@ -1,8 +1,14 @@
 // Source records outlive the native frames that published them.
+typedef struct {
+  const uint8_t *site;
+  tsv function;
+  tsv receiver;
+} tsstack_snapshot_frame;
+
 struct tsstack_snapshot {
   tsv formatted;
   size_t count;
-  const uint8_t *sites[];
+  tsstack_snapshot_frame frames[];
 };
 
 STATIC_STR(snapshot_stack_key, "stack")
@@ -54,7 +60,9 @@ static tsv call_stack_hook(tsv holder, const tsstack_snapshot *stack,
     tsv prototype =
         prototype_slot ? prototype_slot->value : make_call_site_prototype();
     for (size_t i = 0; i < stack->count; ++i) {
-      tsv frame = make_call_site(prototype, stack->sites[i]);
+      tsv frame =
+          make_call_site(prototype, stack->frames[i].site,
+                         stack->frames[i].function, stack->frames[i].receiver);
       if (tsllvm_rt_array_append(rooted[3], frame) == TSV_EXCEPTION) {
         tsllvm_rt_heap_pop_roots(&roots);
         return TSV_EXCEPTION;
@@ -113,7 +121,7 @@ static tsv format_default_stack(tsv holder, const tsstack_snapshot *stack) {
   tsstr_builder text = {0};
   bool success = str_builder_append_string(&text, as_str(header));
   for (size_t i = 0; success && i < stack->count; ++i) {
-    tsv frame = tsllvm_rt_stack_format_frame(stack->sites[i], false);
+    tsv frame = tsllvm_rt_stack_format_frame(stack->frames[i].site, false);
     success = str_builder_append_string(&text, snapshot_newline()) &&
               str_builder_append_string(&text, as_str(frame));
   }
@@ -199,7 +207,7 @@ static const tsstack_frame *first_stack_frame(tsv skip, tspromise **async) {
       bound_target(skip) != TSV_UNDEFINED)
     return stack_top;
   for (const tsstack_frame *frame = stack_top; frame; frame = frame->caller)
-    if (frame->identity == skip)
+    if (frame->values[STACK_FUNCTION] == skip)
       return frame->caller;
   *async = NULL;
   return NULL;
@@ -211,13 +219,21 @@ typedef struct {
   tspromise *async;
 } tsstack_cursor;
 
-static const uint8_t *next_stack_site(tsstack_cursor *cursor) {
+static const uint8_t *next_stack_site(tsstack_cursor *cursor,
+                                      tsstack_snapshot_frame *values) {
+  if (values)
+    values->function = values->receiver = TSV_UNDEFINED;
   while (cursor->sync) {
+    const tsstack_frame *frame = cursor->sync;
     const uint8_t *site = cursor->sync->site;
     cursor->sync = cursor->sync->caller;
     if (site) {
       if (!cursor->sync && !cursor->async)
         cursor->entry = node_entry_frames(site);
+      if (values) {
+        values->function = frame->values[STACK_FUNCTION];
+        values->receiver = frame->values[STACK_RECEIVER];
+      }
       return site;
     }
   }
@@ -234,19 +250,27 @@ static tsstack_snapshot *snapshot_active_stack(tsv limit, tsv skip) {
     first.sync = first_stack_frame(skip, &first.async);
   size_t count = 0;
   for (tsstack_cursor cursor = first;
-       remaining > 0 && next_stack_site(&cursor);) {
+       remaining > 0 && next_stack_site(&cursor, NULL);) {
     ++count;
     --remaining;
   }
 
-  if (count > (SIZE_MAX - sizeof(tsstack_snapshot)) / sizeof(const uint8_t *))
+  if (count >
+      (SIZE_MAX - sizeof(tsstack_snapshot)) / sizeof(tsstack_snapshot_frame))
     abort();
   tsstack_snapshot *stack = heap_alloc_layout(
-      sizeof *stack + count * sizeof stack->sites[0], HEAP_STACK_SNAPSHOT);
+      sizeof *stack + count * sizeof stack->frames[0], HEAP_STACK_SNAPSHOT);
   stack->formatted = enabled ? TSV_HOLE : TSV_UNDEFINED;
   stack->count = count;
-  for (size_t i = 0; i < count; ++i)
-    stack->sites[i] = next_stack_site(&first);
+  bool strict = false;
+  for (size_t i = 0; i < count; ++i) {
+    tsstack_snapshot_frame *frame = &stack->frames[i];
+    frame->site = next_stack_site(&first, frame);
+    strict |= (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
+               TSLLVM_STACK_STRICT) != 0;
+    if (strict)
+      frame->function = frame->receiver = TSV_UNDEFINED;
+  }
   return stack;
 }
 

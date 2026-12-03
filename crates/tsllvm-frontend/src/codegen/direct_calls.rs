@@ -58,7 +58,7 @@ impl FnGen<'_, '_, '_> {
         let info = &self.m.fns[target];
         let mut args = self.call_arguments(&call.arguments)?;
         args.resize_with(info.node.params().unwrap().items.len(), || self.undefined());
-        if info.takes_receiver() {
+        if self.m.passes_receiver(target) {
             operands.push(self.undefined());
             types.push("!dyn.value");
         }

@@ -242,9 +242,15 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     heap_mark_accessor(marker, &element->accessor);
     break;
   }
-  case HEAP_STACK_SNAPSHOT:
-    heap_mark_boxed(marker, ((const tsstack_snapshot *)base)->formatted);
+  case HEAP_STACK_SNAPSHOT: {
+    const tsstack_snapshot *stack = base;
+    heap_mark_boxed(marker, stack->formatted);
+    for (size_t i = 0; i < stack->count; ++i) {
+      heap_mark_boxed(marker, stack->frames[i].function);
+      heap_mark_boxed(marker, stack->frames[i].receiver);
+    }
     break;
+  }
   case HEAP_CLASS: {
     const tsclass *class = base;
     heap_mark_boxed(marker, class->prototype);

@@ -1,8 +1,10 @@
+enum { STACK_FUNCTION, STACK_RECEIVER, STACK_VALUES };
+
 typedef struct tsstack_frame {
   const struct tsstack_frame *TSLLVM_NULLABLE caller;
   const uint8_t *TSLLVM_NULLABLE site;
-  tsv identity;
-  tsheap_roots identity_root;
+  tsv values[STACK_VALUES];
+  tsheap_roots roots;
 } tsstack_frame;
 
 _Static_assert(sizeof(tsstack_frame) <= TSLLVM_STACK_FRAME_WORDS * sizeof(tsv),
@@ -17,22 +19,32 @@ static tspromise *TSLLVM_NULLABLE active_async_stack_result(void);
 static const uint8_t *TSLLVM_NULLABLE
 next_async_stack_site(tspromise * TSLLVM_NULLABLE * TSLLVM_NONNULL result);
 
-void tsllvm_rt_stack_enter(tsstack_frame *TSLLVM_NONNULL frame,
-                           const uint8_t *TSLLVM_NULLABLE site, tsv identity) {
+void tsllvm_rt_stack_enter_with_receiver(tsstack_frame *TSLLVM_NONNULL frame,
+                                         const uint8_t *TSLLVM_NULLABLE site,
+                                         tsv identity, tsv receiver) {
   frame->caller = stack_top;
   frame->site = site;
-  frame->identity = is_function(identity) ? identity : TSV_UNDEFINED;
-  if (frame->identity != TSV_UNDEFINED)
-    tsllvm_rt_heap_push_roots(&frame->identity_root, &frame->identity, 1,
+  frame->values[STACK_FUNCTION] =
+      is_function(identity) ? identity : TSV_UNDEFINED;
+  frame->values[STACK_RECEIVER] = receiver;
+  if (frame->values[STACK_FUNCTION] != TSV_UNDEFINED ||
+      frame->values[STACK_RECEIVER] != TSV_UNDEFINED)
+    tsllvm_rt_heap_push_roots(&frame->roots, frame->values, STACK_VALUES,
                               HEAP_ROOT_BOXED);
   stack_top = frame;
+}
+
+void tsllvm_rt_stack_enter(tsstack_frame *TSLLVM_NONNULL frame,
+                           const uint8_t *TSLLVM_NULLABLE site, tsv identity) {
+  tsllvm_rt_stack_enter_with_receiver(frame, site, identity, TSV_UNDEFINED);
 }
 
 void tsllvm_rt_stack_leave(tsstack_frame *TSLLVM_NONNULL frame) {
   assert(stack_top == frame);
   stack_top = frame->caller;
-  if (frame->identity != TSV_UNDEFINED)
-    tsllvm_rt_heap_pop_roots(&frame->identity_root);
+  if (frame->values[STACK_FUNCTION] != TSV_UNDEFINED ||
+      frame->values[STACK_RECEIVER] != TSV_UNDEFINED)
+    tsllvm_rt_heap_pop_roots(&frame->roots);
 }
 
 const uint8_t *TSLLVM_NULLABLE tsllvm_rt_stack_site_at(uint64_t depth) {
