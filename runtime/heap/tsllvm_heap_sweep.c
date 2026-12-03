@@ -115,7 +115,7 @@ static void heap_drop_slot(tsheap_slot slot) {
   case HEAP_ARRAY: {
     tsarray *array = heap_slot_base(slot);
     free(array->present);
-    free(array->elements);
+    free(dense_storage(array));
     break;
   }
   case HEAP_CLASS:

@@ -1,7 +1,7 @@
 // Scratch builder for UTF-16 strings that are published only when finished.
 typedef struct {
-  uint16_t *units;
   uint32_t length, capacity;
+  uint16_t *units RT_COUNTED_BY(capacity);
 } tsstr_builder;
 
 // An overflow is sticky. The caller decides when to raise a RangeError.
@@ -19,9 +19,11 @@ static bool str_builder_append(tsstr_builder *builder, const uint16_t *units,
     uint32_t capacity = builder->capacity ? builder->capacity * 2 : 32;
     if (capacity > TSLLVM_MAX_STRING_LENGTH)
       capacity = TSLLVM_MAX_STRING_LENGTH;
-    builder->capacity = capacity < length ? length : capacity;
+    if (capacity < length)
+      capacity = length;
     builder->units =
-        xrealloc(builder->units, builder->capacity * sizeof *builder->units);
+        xrealloc(builder->units, capacity * sizeof *builder->units);
+    builder->capacity = capacity;
   }
   memcpy(builder->units + builder->length, units,
          count * sizeof *builder->units);

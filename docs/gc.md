@@ -189,7 +189,8 @@ can use up to 8 MiB more peak RSS than its 1× counterpart, allowing one minimum
 collection interval of variation.
 
 `mise run difftest:asan` rebuilds Linux runtime bitcode with AddressSanitizer
-and enables LeakSanitizer during e2e. Each managed object gets an individually
+and `-fsanitize=bounds`, including checks against `__counted_by` fields. It
+enables LeakSanitizer during e2e. Each managed object gets an individually
 allocated payload. The exit handler releases heap-owned storage through the
 same sweep hooks used during collection. The CI job uses two shards and links
 the instrumented runtime into programs built at `-O1`. ASan's global

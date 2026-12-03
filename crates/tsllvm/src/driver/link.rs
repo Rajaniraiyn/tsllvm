@@ -85,7 +85,7 @@ pub(super) fn executable(
     });
     let mut cmd = Command::new(&linker);
     if sanitize {
-        cmd.arg("-fsanitize=address");
+        cmd.arg(runtime::SANITIZERS);
     }
     if let Some(target) = &opts.target {
         let name = Path::new(&linker).file_name().and_then(OsStr::to_str);
