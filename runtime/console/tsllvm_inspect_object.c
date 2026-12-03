@@ -15,6 +15,7 @@ typedef struct {
   bool show_hidden;
   bool show_proxy;
   bool error_stacks;
+  bool expand_properties;
 } tsinspect_options;
 
 static void put_inspect(console_line *line, tsv value);
@@ -31,15 +32,6 @@ STATIC_STR(inspect_frame_prefix, "\n    at")
 
 static bool inspect_stack_has_frames(tsstr *stack) {
   return find_string_units(stack, inspect_frame_prefix(), 0) >= 0;
-}
-
-static tsv inspect_error_text(tsv value) {
-  tsv stack = get_property(value, inspect_stack_key());
-  if (stack == TSV_EXCEPTION)
-    take_pending_exception();
-  if (is_str(stack) && as_str(stack)->len)
-    return stack;
-  return stack_error_header(value);
 }
 
 static void put_inspect_error_text(console_line *line, tsstr *text,
@@ -545,6 +537,39 @@ static void inspect_child(console_line *line, tsv child,
   }
 }
 
+static tsv inspect_error_text(tsv value, tsinspect_options *options,
+                              tsinspect_frame *frame) {
+  tsv stack = get_property(value, inspect_stack_key());
+  if (stack == TSV_EXCEPTION) {
+    take_pending_exception();
+    return stack_error_header(value);
+  }
+  if (is_str(stack) && as_str(stack)->len)
+    return stack;
+  if (!truthy(stack))
+    return stack_error_header(value);
+
+  tsv rooted[] = {value, stack};
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, rooted, 2, HEAP_ROOT_BOXED);
+  CONSOLE_LINE(details);
+  put_indent(&details, 4);
+  unsigned stack_depth = 2;
+  bool expand_properties = options->expand_properties;
+  options->expand_properties = true;
+  inspect_child(&details, rooted[1], options, frame, 1, &stack_depth);
+  options->expand_properties = expand_properties;
+  tsv header = pending_exception == TSV_HOLE ? stack_error_header(rooted[0])
+                                             : TSV_EXCEPTION;
+  tsstr_builder text = {0};
+  bool ok = header != TSV_EXCEPTION &&
+            str_builder_append_string(&text, as_str(header)) &&
+            str_builder_append(&text, details.units, details.len);
+  dispose_line(&details);
+  tsllvm_rt_heap_pop_roots(&roots);
+  return str_builder_finish(&text, ok);
+}
+
 static void put_buffer_contents(console_line *line, tsbuffer *buffer) {
   if (buffer->detached) {
     put_cstr(line, "(detached)");
@@ -749,7 +774,7 @@ static unsigned inspect_object(console_line *line, tsv value,
     }
     put_str(line, date_format(((tsdate *)obj)->value, DATE_ISO));
   } else if (error_stack) {
-    tsv text = inspect_error_text(value);
+    tsv text = inspect_error_text(value, options, &frame);
     if (text == TSV_EXCEPTION)
       return depth;
     stack_text = as_str(text);
@@ -991,7 +1016,8 @@ static unsigned inspect_object(console_line *line, tsv value,
         group_inspect_array(line, ends, written, content, indent, options,
                             numeric)) {
       put_indent(line, indent);
-    } else if (!child_multiline && max_depth - depth < options->compact &&
+    } else if (!options->expand_properties && !child_multiline &&
+               max_depth - depth < options->compact &&
                flat + prefix <= options->break_length) {
       size_t out = content;
       size_t begin = content + indent + 3;
