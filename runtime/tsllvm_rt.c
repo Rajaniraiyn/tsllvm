@@ -1357,6 +1357,10 @@ extern void tsjs_main(void);
 #include "core/tsllvm_library.c"
 
 int main(int argc, char **argv) {
+#if TSLLVM_HEAP_ASAN
+  if (atexit(heap_sanitizer_teardown))
+    fatal("could not register sanitizer heap teardown");
+#endif
   if (RT_LINKED(TSLLVM_LINK_NODE_PERFORMANCE))
     node_performance_start();
   native_argc = argc;

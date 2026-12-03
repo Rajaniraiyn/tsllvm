@@ -59,10 +59,21 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["tests/e2e/node/fs/sync/main.mjs"], nodeRuns),
     ["difftest", "intl-provider", "compiler"]);
   const all = planCI({ full: true }).jobs.filter((job) =>
-    job !== "intl-runtime" && job !== "test262-intl" && job !== "runtime-rss");
-  assert.deepEqual(jobs(["runtime/core.c"]).filter((job) => job !== "runtime-rss"), all);
+    job !== "intl-runtime" && job !== "test262-intl" && job !== "runtime-rss" && job !== "runtime-asan");
+  assert.deepEqual(jobs(["runtime/core.c"]).filter((job) => job !== "runtime-rss" && job !== "runtime-asan"), all);
   assert.deepEqual(jobs(["new-tool.cfg"]), all);
   assert.deepEqual(jobs([".github/workflows/ci.yml"]), all);
+});
+
+test("runs the sanitized e2e suite for runtime changes and main", () => {
+  for (const path of ["runtime/heap/tsllvm_heap.c", "runtime/tsllvm_rt.c", "crates/tsllvm/src/driver/runtime.rs", "crates/tsllvm/src/driver/link.rs"]) {
+    const { jobs } = planCI({ paths: [path], labels: ["ci:skip-test262"] });
+    assert.ok(jobs.includes("runtime-asan"), path);
+    assert.ok(jobs.includes("compiler"), path);
+    assert.ok(jobs.includes("intl-provider"), path);
+  }
+  assert.ok(planCI({ full: true }).jobs.includes("runtime-asan"));
+  assert.ok(!planCI({ paths: ["crates/tsllvm-frontend/src/lib.rs"] }).jobs.includes("runtime-asan"));
 });
 
 test("plans from GitHub's diff of the PR against its own base", () => {

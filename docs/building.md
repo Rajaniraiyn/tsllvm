@@ -307,6 +307,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants with the pinned Intl provider |
 | Atomics implementation and fixtures | The normal path checks plus all `built-ins/Atomics/` execution variants with the pinned Intl provider |
 | Intl implementation and provider fixtures | The normal path checks plus an `intl402/` Test262 shard with the pinned provider |
+| Runtime sources or driver runtime build and link code | The normal path checks plus Linux e2e with AddressSanitizer and LeakSanitizer |
 
 Mixed changes take the union. Missing change information selects all checks.
 Difftest, compatibility and provider-backed Test262 jobs stage the pinned

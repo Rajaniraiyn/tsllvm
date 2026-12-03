@@ -51,6 +51,7 @@ const work = mkdtempSync(join(tmpdir(), "tsllvm-difftest-"));
 const t0 = performance.now();
 const cases = files.flatMap((file) => hintModes.map((hints) => ({ file, hints })));
 const runtimeLink = testRuntimeLink();
+const sanitizeRuntime = process.env.TSLLVM_RUNTIME_ASAN === "1";
 const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
   const fixture = readFileSync(file, "utf8");
   const library = /^\/\/ difftest: ffi-library ([A-Za-z0-9_-]+)\r?$/m.exec(fixture)?.[1];
@@ -125,6 +126,12 @@ const results = await pool(cases, CPUS, async ({ file, hints }, i) => {
     ]);
     for (const [index, got] of outputs.entries()) {
       const { name } = executables[index]!;
+      // Some fixtures expect a nonzero exit. Reject sanitizer diagnostics
+      // independently of whether that exit matches the oracle.
+      if (sanitizeRuntime && /(?:ERROR|SUMMARY): (?:AddressSanitizer|LeakSanitizer)|AddressSanitizer:DEADLYSIGNAL/.test(got.stderr.toString())) {
+        failures.push(`${name} sanitizer report:\n${got.stderr}`);
+        continue;
+      }
       const msg: string[] = [];
       const { node, native, interrupted, stdout } = compare(normalizeOutput(want), normalizeOutput(got));
       if (interrupted || node !== native) msg.push(`termination: node=${node} tsllvm=${native}`);

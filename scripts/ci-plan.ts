@@ -11,9 +11,10 @@ const checks = [
   "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
   "compatibility", "test262-exec", "workflows", "bench",
 ] as const;
-type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl" | "runtime-rss";
+type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl" | "runtime-rss" | "runtime-asan";
 
 const heapRssPath = /^(?:runtime\/|tests\/e2e\/heap\/|tests\/filecheck\/Conversion\/.*heap|scripts\/gc-check\.ts$|crates\/tsllvm-backend\/(?:cpp\/.*(?:Heap|Safepoint)|tests\/mlir\/Conversion\/.*heap))/;
+const runtimeAsanPath = /^(?:runtime\/|crates\/tsllvm\/src\/driver\/(?:link|runtime)\.rs$)/;
 
 const regexpPath = /^(?:runtime\/(?:regexp\/|abi\/tsllvm_regexp)|tests\/e2e\/regexp\/|tests\/filecheck\/.*regexp|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/regexp[./]|crates\/tsllvm-regexp\/|crates\/tsllvm-backend\/.*regexp)/i;
 const atomicsPath = /^(?:runtime\/(?:binary|async)\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|(?:tests\/filecheck|crates\/tsllvm-backend\/tests\/mlir)\/Conversion\/atomics-.*\.mlir)$/;
@@ -89,6 +90,9 @@ export function planCI({
     }
   }
 
+  if (forced || paths === undefined || paths.some((path) => runtimeAsanPath.test(path))) {
+    selected.add("runtime-asan");
+  }
   if (forced || paths === undefined || paths.some((path) => intlProviderPath.test(path))) {
     selected.add("intl-provider");
   }
@@ -113,11 +117,11 @@ export function planCI({
   }
   if (selected.has("test262-exec") || selected.has("test262-regexp") ||
       selected.has("test262-atomics") || selected.has("difftest") ||
-      selected.has("compatibility")) {
+      selected.has("compatibility") || selected.has("runtime-asan")) {
     selected.add("intl-provider");
   }
-  const compilerChecks = ["test262-parse", "filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-atomics", "test262-intl", "bench", "intl-runtime"] as const;
-  if (selected.has("runtime-rss") || compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
+  const compilerChecks = ["test262-parse", "filecheck", "difftest", "compatibility", "test262-exec", "test262-regexp", "test262-atomics", "test262-intl", "bench", "intl-runtime", "runtime-asan", "runtime-rss"] as const;
+  if (compilerChecks.some((job) => selected.has(job))) selected.add("compiler");
   return { jobs: [...selected], wide: has("test262-wide") && selected.has("test262-exec"), reason };
 }
 
