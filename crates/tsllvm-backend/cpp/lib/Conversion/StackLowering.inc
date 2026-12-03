@@ -14,9 +14,9 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
     auto name = op.getDisplayName();
     auto file = source.getFilename().getValue();
     uint32_t column = op.getUtf16Column().value_or(source.getColumn());
-    // At most 32 bytes of punctuation and decimal coordinates are added.
+    // Leave room for the header, prefixes, punctuation and coordinates.
     if (file.empty() || file.contains('\0') || column == 0 ||
-        name.size() + file.size() > UINT32_MAX - 32)
+        name.size() + file.size() > UINT32_MAX - 64)
       return op.emitOpError("invalid stack frame coordinates or display text");
 
     // Each used record has a private address that identifies the logical PC.
@@ -27,6 +27,12 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
     tsllvm_source_write_u32(fields + TSLLVM_STACK_NAME_LENGTH, name.size());
     tsllvm_source_write_u32(fields + TSLLVM_STACK_LINE, source.getLine());
     tsllvm_source_write_u32(fields + TSLLVM_STACK_COLUMN, column);
+    uint32_t flags = 0;
+    if (op.getAsyncFrame())
+      flags |= TSLLVM_STACK_ASYNC;
+    if (op.getConstructorFrame())
+      flags |= TSLLVM_STACK_CONSTRUCTOR;
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_FLAGS, flags);
     row.append(name.data(), name.size());
     row.append(file.data(), file.size());
     rw.replaceOp(op, rt.bytesPtr(rw, source, row));

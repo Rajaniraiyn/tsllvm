@@ -37,7 +37,8 @@ const uint8_t *TSLLVM_NULLABLE tsllvm_rt_stack_site_at(uint64_t depth) {
   return frame ? frame->site : NULL;
 }
 
-tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site) {
+tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site,
+                                 uint64_t bare) {
   if (!active_site)
     return TSV_UNDEFINED;
   const uint8_t *site = active_site;
@@ -45,19 +46,34 @@ tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site) {
   const char *name = (const char *)site + TSLLVM_STACK_NAME;
   const char *file = name + name_len;
   size_t file_len = strlen(file);
+  uint32_t flags = tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS);
+  bool constructor = (flags & TSLLVM_STACK_CONSTRUCTOR) != 0;
+  if (constructor && !name_len) {
+    name = "<anonymous>";
+    name_len = sizeof("<anonymous>") - 1;
+  }
   char coordinates[24];
   size_t coordinates_len = (size_t)snprintf(
       coordinates, sizeof(coordinates), ":%" PRIu32 ":%" PRIu32,
       tsllvm_source_read_u32(site + TSLLVM_STACK_LINE),
       tsllvm_source_read_u32(site + TSLLVM_STACK_COLUMN));
   static const char prefix[] = "    at ";
-  size_t prefix_len = sizeof(prefix) - 1;
-  size_t len = prefix_len + name_len + file_len + coordinates_len;
+  static const char async_prefix[] = "async ";
+  static const char constructor_prefix[] = "new ";
+  size_t prefix_len = bare ? 0 : sizeof(prefix) - 1;
+  size_t async_len = flags & TSLLVM_STACK_ASYNC ? sizeof(async_prefix) - 1 : 0;
+  size_t constructor_len = constructor ? sizeof(constructor_prefix) - 1 : 0;
+  size_t len = prefix_len + async_len + constructor_len + name_len + file_len +
+               coordinates_len;
   if (name_len)
     len += 3;
   char *text = xrealloc(NULL, len);
   memcpy(text, prefix, prefix_len);
   char *out = text + prefix_len;
+  memcpy(out, async_prefix, async_len);
+  out += async_len;
+  memcpy(out, constructor_prefix, constructor_len);
+  out += constructor_len;
   if (name_len) {
     memcpy(out, name, name_len);
     out += name_len;

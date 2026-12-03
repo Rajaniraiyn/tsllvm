@@ -562,7 +562,7 @@ fn captured_stack_is_formatted_at_first_read() {
           }}
         }}"#
     );
-    assert_stack_snapshot_matches_node(&test, &source);
+    assert_stack_program_matches_node(&test, &source);
 }
 
 #[test]
@@ -622,10 +622,38 @@ fn captures_trim_through_the_matching_closure_instance() {
           }}
         }}"#
     );
-    assert_stack_snapshot_matches_node(&test, &source);
+    assert_stack_program_matches_node(&test, &source);
 }
 
-fn assert_stack_snapshot_matches_node(test: &Test, source: &str) {
+#[test]
+fn constructor_and_async_frames_match_node() {
+    let mut test = Test::new();
+    test.input = test.input.with_file_name("_stack").join("frame-kinds.mjs");
+    let url = url::Url::from_file_path(test.input.canonicalize().unwrap()).unwrap();
+    let source = format!(
+        r#"module {{
+          func.func @tsjs_main() {{
+            %ctor = dyn.stack.site "Example", loc("{url}":3:18) {{constructor_frame}}
+            %ancestor = dyn.stack.site "outer", loc("{url}":13:10) {{async_frame}}
+            %anonymous = dyn.stack.site "", loc("{url}":19:45) {{constructor_frame}}
+            %first = dyn.stack.format_frame %ctor
+            %second = dyn.stack.format_frame %ancestor
+            %third = dyn.stack.format_frame %ctor {{bare}}
+            %fourth = dyn.stack.format_frame %anonymous {{bare}}
+            %fifth = dyn.stack.format_frame %ancestor {{bare}}
+            dyn.print(%first)
+            dyn.print(%second)
+            dyn.print(%third)
+            dyn.print(%fourth)
+            dyn.print(%fifth)
+            return
+          }}
+        }}"#
+    );
+    assert_stack_program_matches_node(&test, &source);
+}
+
+fn assert_stack_program_matches_node(test: &Test, source: &str) {
     use tsllvm_backend::{CompileOptions, OptLevel, Outputs, SIMDUTF_BITCODE, compile_timed};
 
     let expected = test.oracle();
@@ -639,7 +667,7 @@ fn assert_stack_snapshot_matches_node(test: &Test, source: &str) {
             (options.value_encoding.runtime(), SIMDUTF_BITCODE),
             &options,
             Outputs {
-                object: Some(&test.path("snapshot.o")),
+                object: Some(&test.path("stack.o")),
                 ..Default::default()
             },
             None,
@@ -647,7 +675,7 @@ fn assert_stack_snapshot_matches_node(test: &Test, source: &str) {
         .unwrap();
         let mut link = Command::new("cc");
         link.current_dir(test.scratch.path())
-            .args(["snapshot.o", "-lm", "-o", "snapshot"]);
+            .args(["stack.o", "-lm", "-o", "stack"]);
         if requirements.regexp_compiler {
             let archive = std::env::var_os("TSLLVM_REGEXP_ARCHIVE")
                 .map(PathBuf::from)
@@ -657,7 +685,7 @@ fn assert_stack_snapshot_matches_node(test: &Test, source: &str) {
             link.arg(archive).args(["-pthread", "-ldl"]);
         }
         checked(link.output().unwrap());
-        assert_eq!(test.run("snapshot"), expected);
+        assert_eq!(test.run("stack"), expected);
     }
 }
 

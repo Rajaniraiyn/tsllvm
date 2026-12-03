@@ -784,7 +784,8 @@ def tsllvm_rt_stack_capture : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv]>;
 def tsllvm_rt_stack_enter :
     RuntimeEntry<ABI_void,
         [ABI_tsstack_frame_Nonnull_Ptr, ABI_const_uint8_t_Nullable_Ptr, ABI_tsv]>;
-def tsllvm_rt_stack_format_frame : RuntimeEntry<ABI_tsv, [ABI_const_uint8_t_Nullable_Ptr]>;
+def tsllvm_rt_stack_format_frame :
+    RuntimeEntry<ABI_tsv, [ABI_const_uint8_t_Nullable_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_stack_leave : RuntimeEntry<ABI_void, [ABI_tsstack_frame_Nonnull_Ptr]>;
 def tsllvm_rt_stack_site_at :
     RuntimeEntry<ABI_const_uint8_t_Nullable_Ptr, [ABI_uint64_t]>;
@@ -972,7 +973,7 @@ def IteratorCloseOp : RuntimePattern<tsllvm_rt_iterator_close>;
 def IteratorCloseAbruptOp : RuntimePattern<tsllvm_rt_iterator_close_abrupt>;
 def IteratorCollectOp : RuntimePattern<tsllvm_rt_iterator_collect>;
 def StackActiveSiteOp : RuntimePattern<tsllvm_rt_stack_site_at>;
-def StackFormatFrameOp : RuntimePattern<tsllvm_rt_stack_format_frame>;
+def StackFormatFrameOp : RuntimePattern<tsllvm_rt_stack_format_frame, "getBare">;
 def StackLeaveOp : RuntimePattern<tsllvm_rt_stack_leave>;
 def ObjectNewOp : RuntimePattern<tsllvm_rt_object_new>;
 def NamespaceNewOp : RuntimePattern<tsllvm_rt_namespace_new>;
