@@ -53,7 +53,13 @@
 #endif
 
 #ifndef TSLLVM_CONSOLE_COMPILER
+#if defined(TSLLVM_PRECOMPILED_RUNTIME) && defined(TSLLVM_WITH_TEMPORAL)
+// Only programs with Temporal demand link this precompiled variant.
+RT_HIDDEN uint32_t tsllvm_rt_link_features =
+    TSLLVM_LINK_ALL | TSLLVM_LINK_TEMPORAL;
+#else
 RT_HIDDEN uint32_t tsllvm_rt_link_features = TSLLVM_LINK_ALL;
+#endif
 #define RT_LINKED(feature) ((tsllvm_rt_link_features & (feature)) != 0)
 #else
 #define RT_LINKED(feature) true

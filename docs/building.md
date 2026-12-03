@@ -126,9 +126,11 @@ The Temporal provider builds from the pinned `temporal_capi` source using
 uses the pinned Rust dependencies. `mise run build` and
 `mise run build:release` embed its LLVM bitcode in the compiler. A direct
 Cargo build can set `TSLLVM_TEMPORAL_BITCODE` to that absolute path to
-include the provider. The hosted compiler uses whole-runtime bitcode
-linking for applications with observable Temporal instead of linking the
-precompiled object.
+include the provider. Whole-runtime bitcode builds link the provider
+bitcode only for applications with observable Temporal. Precompiled-runtime
+builds of those applications link a second precompiled runtime object that
+contains the Temporal adapter and the provider compiled to native code;
+other applications keep the plain precompiled object.
 
 ## ICU oracle data
 

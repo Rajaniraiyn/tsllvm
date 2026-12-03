@@ -1276,7 +1276,8 @@ ARRAY_STATIC_GETTER(species, iterator_identity)
 #undef NODE_EVENT_METHOD
 #undef NODE_EVENT_ALIAS
 #undef NODE_URL_PARAM_METHOD
-#ifndef TSLLVM_PRECOMPILED_RUNTIME
+// The plain precompiled runtime omits Temporal; its Temporal variant has it.
+#if !defined(TSLLVM_PRECOMPILED_RUNTIME) || defined(TSLLVM_WITH_TEMPORAL)
 OPTIONAL_REALM_VALUE(Temporal, TEMPORAL_REALM_VALUE)
 #endif
 
@@ -1536,6 +1537,7 @@ LINK_REQUIREMENT(intl_plural_locale, 16)
 LINK_REQUIREMENT(intl_segmenter_locale, 17)
 LINK_REQUIREMENT(intl_display_locale, 18)
 LINK_REQUIREMENT(intl_locale_values, 19)
+LINK_REQUIREMENT(temporal_runtime, 29)
 LINK_REQUIREMENT(precompiled_runtime, 30)
 LINK_REQUIREMENT(regexp_compiler, 31)
 

@@ -65,6 +65,20 @@ pub(super) fn separate(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u
     None
 }
 
+/// The precompiled runtime variant with the Temporal provider, when built.
+pub(super) fn temporal_object(opts: &BuildOptions) -> Option<&'static [u8]> {
+    #[cfg(target_os = "linux")]
+    return Some(tsllvm_backend::temporal_runtime_object(
+        opts.codegen.value_encoding,
+    ))
+    .filter(|bytes| !bytes.is_empty());
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = opts;
+        None
+    }
+}
+
 pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, BuildError> {
     let target = opts.target.as_deref().unwrap_or(RUNTIME_TARGET);
     let host = target == RUNTIME_TARGET && opts.sysroot.is_none();

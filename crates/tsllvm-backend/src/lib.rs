@@ -78,6 +78,20 @@ pub fn runtime_object(encoding: ValueEncoding) -> &'static [u8] {
     }
 }
 
+/// The precompiled runtime with the Temporal adapter and provider, or empty
+/// when the compiler was built without the provider.
+#[cfg(target_os = "linux")]
+pub fn temporal_runtime_object(encoding: ValueEncoding) -> &'static [u8] {
+    match encoding {
+        ValueEncoding::Nanbox => {
+            include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox_temporal.o"))
+        }
+        ValueEncoding::Jsc => {
+            include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_jsc_temporal.o"))
+        }
+    }
+}
+
 impl std::str::FromStr for ValueEncoding {
     type Err = String;
 

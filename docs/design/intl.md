@@ -662,8 +662,11 @@ float64-representable Duration configuration from the Node build. Link the
 provider into the program and runtime module when a reachable program
 can observe Temporal. The first slice implements the namespace and
 Duration. Computed or escaping realm access can expose the binding. When the
-compiler requires provider code, it uses whole-runtime linking so that LLVM
-can optimize across the C and Rust ABI. An executable with no Temporal
+compiler requires provider code, whole-runtime linking lets LLVM optimize
+across the C and Rust ABI. A precompiled-runtime build (unoptimized builds
+and the test runners) instead links a precompiled runtime variant that
+already contains the adapter and the native provider, so Temporal demand
+does not force a whole-runtime compile. An executable with no Temporal
 demand omits the provider entirely, including its module flags.
 
 Duration saves the ten numeric fields inline in its branded runtime

@@ -186,6 +186,20 @@ impl Compiler {
         }
         let temporal_headers = manifest.join("../../third_party/temporal/temporal_capi/bindings/c");
         println!("cargo::rerun-if-changed={}", temporal_headers.display());
+        let temporal_provider_object =
+            native_common_units
+                .as_ref()
+                .and(temporal.as_ref())
+                .map(|_| {
+                    let object = out.join("tsllvm_temporal.o");
+                    run(Command::new(&self.clang)
+                        .args(["-O2", "-fPIC", "-ffunction-sections", "-fdata-sections"])
+                        .arg("-c")
+                        .arg(&embedded_temporal)
+                        .arg("-o")
+                        .arg(&object));
+                    object
+                });
 
         for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
             let compile_runtime = |source| {
@@ -225,30 +239,69 @@ impl Compiler {
                 .args(units)
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
+            let temporal_runtime = out.join(format!("tsllvm_rt_{encoding}_temporal.o"));
+            std::fs::write(&temporal_runtime, []).expect("write empty Temporal runtime");
             if let Some(units) = &native_common_units {
+                let precompile = |source, unit: PathBuf, with_temporal: bool| {
+                    let mut compile = compile_runtime(source);
+                    compile.args([
+                        "-DTSLLVM_PRECOMPILED_RUNTIME",
+                        "-DTSLLVM_SCALAR_TEXT",
+                        "-fvisibility=hidden",
+                        "-fdata-sections",
+                    ]);
+                    if with_temporal {
+                        compile
+                            .arg("-DTSLLVM_WITH_TEMPORAL")
+                            .arg("-I")
+                            .arg(&temporal_headers);
+                    }
+                    run(compile.arg("-o").arg(&unit));
+                    unit
+                };
                 let encoded_units = runtime_clang::VALUE_ENCODING_SOURCES
                     .iter()
                     .enumerate()
                     .map(|(index, &source)| {
-                        let unit = out.join(format!("tsllvm_rt_{encoding}_{index}.o"));
-                        run(compile_runtime(source)
-                            .args([
-                                "-DTSLLVM_PRECOMPILED_RUNTIME",
-                                "-DTSLLVM_SCALAR_TEXT",
-                                "-fvisibility=hidden",
-                                "-fdata-sections",
-                            ])
-                            .arg("-o")
-                            .arg(&unit));
-                        unit
+                        precompile(
+                            source,
+                            out.join(format!("tsllvm_rt_{encoding}_{index}.o")),
+                            false,
+                        )
                     })
                     .collect::<Vec<_>>();
                 run(Command::new(&self.clang)
                     .args(["-r", "-nostdlib"])
-                    .args(encoded_units)
+                    .args(&encoded_units)
                     .args(units)
                     .arg("-o")
                     .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
+                // Programs with Temporal demand link this variant instead, so
+                // the provider stays out of every other precompiled link.
+                if let Some(provider) = &temporal_provider_object {
+                    let encoded_units = runtime_clang::VALUE_ENCODING_SOURCES
+                        .iter()
+                        .zip(encoded_units)
+                        .map(|(&source, unit)| {
+                            if source == "tsllvm_rt.c" {
+                                precompile(
+                                    source,
+                                    out.join(format!("tsllvm_rt_{encoding}_temporal_unit.o")),
+                                    true,
+                                )
+                            } else {
+                                unit
+                            }
+                        })
+                        .collect::<Vec<_>>();
+                    run(Command::new(&self.clang)
+                        .args(["-r", "-nostdlib"])
+                        .args(encoded_units)
+                        .args(units)
+                        .arg(provider)
+                        .arg("-o")
+                        .arg(&temporal_runtime));
+                }
             }
         }
 
