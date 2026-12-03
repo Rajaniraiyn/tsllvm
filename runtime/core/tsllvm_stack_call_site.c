@@ -14,9 +14,8 @@ static const uint8_t *call_site_record(tsv receiver, const char *method) {
 }
 
 static tsv call_site_file(const uint8_t *site) {
-  uint32_t length = tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
-  const uint8_t *file = site + TSLLVM_STACK_NAME + length;
-  return from_str(str_from_wtf8(file, strlen((const char *)file)));
+  const char *file = stack_site_file(site);
+  return from_str(str_from_wtf8((const uint8_t *)file, strlen(file)));
 }
 
 static tsv call_site_function_name(const uint8_t *site) {

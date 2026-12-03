@@ -101,8 +101,9 @@ impl Module<'_, '_> {
         let arg_count = formals.map_or(0, |p| p.items.len());
         let commonjs = self.is_commonjs();
         let direct_literal = self.is_direct_literal(idx);
-        let takes_self =
-            direct.is_none() && !direct_literal && (info.uses_self() || (commonjs && idx != 0));
+        let takes_self = direct.is_none()
+            && !direct_literal
+            && (info.uses_self() || (commonjs && idx != 0) || self.tracks_function_identity(idx));
         g.stack_identity = takes_self;
         let takes_new_target =
             idx != 0 && direct.is_none() && info.class.new_target && !info.lexical_function();

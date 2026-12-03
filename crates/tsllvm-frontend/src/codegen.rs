@@ -139,7 +139,14 @@ pub(crate) fn emit_module<'a, 's>(
 ) -> Result<String> {
     let legacy = annex_b::prepare(program, scoping);
     let locations = Locations::new(options.path, program.source_text);
-    let mut module = closures::analyze(program, scoping, None, legacy.as_ref(), locations)?;
+    let mut module = closures::analyze(
+        program,
+        scoping,
+        None,
+        legacy.as_ref(),
+        locations,
+        stack_sites::may_observe(program),
+    )?;
     module.hints = options.hints;
     module.entry_path = options.entry_path;
     module.test262_host = options.test262_host;

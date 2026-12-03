@@ -13,10 +13,11 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
 
     auto name = op.getDisplayName();
     auto file = source.getFilename().getValue();
+    auto excerpt = op.getFatalExcerpt().value_or("");
     uint32_t column = op.getUtf16Column().value_or(source.getColumn());
     // Leave room for the header, prefixes, punctuation and coordinates.
     if (file.empty() || file.contains('\0') || column == 0 ||
-        name.size() + file.size() > UINT32_MAX - 64)
+        name.size() + file.size() + excerpt.size() > UINT32_MAX - 64)
       return op.emitOpError("invalid stack frame coordinates or display text");
 
     // Each used record has a private address that identifies the logical PC.
@@ -32,6 +33,10 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
       flags |= TSLLVM_STACK_ASYNC;
     if (op.getConstructorFrame())
       flags |= TSLLVM_STACK_CONSTRUCTOR;
+    if (op.getCommonjsEntry())
+      flags |= TSLLVM_STACK_COMMONJS_ENTRY;
+    if (op.getEsmEntry())
+      flags |= TSLLVM_STACK_ESM_ENTRY;
     tsllvm_source_write_u32(fields + TSLLVM_STACK_FLAGS, flags);
     tsllvm_source_write_u32(fields + TSLLVM_STACK_POSITION,
                             op.getUtf16Position().value_or(UINT32_MAX));
@@ -39,8 +44,14 @@ struct StackSiteLowering : RtPattern<dyn::StackSiteOp> {
                             op.getEnclosingLine().value_or(0));
     tsllvm_source_write_u32(fields + TSLLVM_STACK_ENCLOSING_COLUMN,
                             op.getEnclosingColumn().value_or(0));
+    tsllvm_source_write_u32(fields + TSLLVM_STACK_EXCERPT_LENGTH,
+                            excerpt.size());
     row.append(name.data(), name.size());
     row.append(file.data(), file.size());
+    if (!excerpt.empty()) {
+      row.push_back('\0');
+      row.append(excerpt.data(), excerpt.size());
+    }
     rw.replaceOp(op, rt.bytesPtr(rw, source, row));
     return success();
   }

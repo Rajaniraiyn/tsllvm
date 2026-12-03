@@ -133,12 +133,17 @@ impl GraphEmitter {
     ) -> Result<String> {
         let legacy = annex_b::prepare(program, scoping);
         let locations = Locations::new(path, program.source_text);
-        let mut module =
-            closures::analyze(program, scoping, Some(linked), legacy.as_ref(), locations)?;
+        let mut module = closures::analyze(
+            program,
+            scoping,
+            Some(linked),
+            legacy.as_ref(),
+            locations,
+            self.tracks_stack_sites,
+        )?;
         module.hints = hints;
         module.test262_host = self.test262_host;
         module.test262_script_globals = self.test262_host && module.uses_test262_eval(program);
-        module.tracks_stack_sites = self.tracks_stack_sites;
         module.throw_display_path = Some(if linked.graph.is_module(linked.id) {
             linked.graph.url(linked.id).to_owned()
         } else {

@@ -28,7 +28,10 @@ impl FnGen<'_, '_, '_> {
                     return Ok(None);
                 };
                 let info = &self.m.fns[target];
-                let environment = if info.captures.is_empty() && !self.m.is_commonjs() {
+                let environment = if info.captures.is_empty()
+                    && !self.m.is_commonjs()
+                    && !self.m.tracks_function_identity(target)
+                {
                     None
                 } else if target == self.idx {
                     Some("%self".into())

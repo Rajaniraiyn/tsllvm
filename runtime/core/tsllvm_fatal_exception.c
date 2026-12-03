@@ -29,6 +29,7 @@ static RT_NORETURN RT_COLD void report_exception_value(tsv value) {
 // inspection hooks. Keep this on the fatal path so throws caught by JS do
 // not perform any formatting or reads of the thrown object's properties.
 STATIC_STR(fatal_stack_key, "stack")
+STATIC_STR(fatal_frame_prefix, "\n    at ")
 
 static tsv read_fatal_property(tsv value, tsstr *key) {
   tsv result = get_property(value, key);
@@ -97,10 +98,75 @@ static bool inspect_fatal_object(console_line *line, tsv value) {
   return false;
 }
 
-static RT_NORETURN RT_COLD void
-report_with_excerpt(tsv value, const char *excerpt, size_t length) {
-  if (is_error(value))
+static RT_NORETURN RT_COLD void report_error_stack(tsv value,
+                                                   const char *excerpt,
+                                                   size_t length,
+                                                   bool esm_startup) {
+  tsv rooted[] = {value, TSV_UNDEFINED};
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, rooted, 2, HEAP_ROOT_BOXED);
+  // The two fatal callbacks and the Error inspector each read stack.
+  for (unsigned i = 0; i < 3; ++i) {
+    tsv stack = read_fatal_property(value, fatal_stack_key());
+    if (stack != TSV_EXCEPTION)
+      rooted[1] = stack;
+  }
+  if (!is_str(rooted[1]) || !as_str(rooted[1])->len)
+    rooted[1] = stack_error_header(value);
+  if (!is_str(rooted[1])) {
+    take_pending_exception();
     report_exception_value(value);
+  }
+  tsstr *text = as_str(rooted[1]);
+  bool has_frames = find_string_units(text, fatal_frame_prefix(), 0) >= 0;
+  if (esm_startup && has_frames) {
+    tsprivate *slot = own_stack_slot(as_object(value));
+    if (slot && slot->stack->count) {
+      const uint8_t *site = slot->stack->sites[0];
+      size_t captured =
+          tsllvm_source_read_u32(site + TSLLVM_STACK_EXCERPT_LENGTH);
+      if (captured) {
+        const char *file = stack_site_file(site);
+        excerpt = file + strlen(file) + 1;
+        length = captured;
+      }
+    }
+  }
+  if (length && excerpt[0] == '\n') {
+    ++excerpt;
+    --length;
+  }
+  CONSOLE_LINE(line);
+  if (length) {
+    tsllvm_rt_console_write(STDERR_FILENO, excerpt, length);
+    put_unit(&line, '\n');
+  }
+  if (!has_frames)
+    put_unit(&line, '[');
+  put_str(&line, text);
+  if (!has_frames)
+    put_unit(&line, ']');
+  put_cstr(&line, "\n\nNode.js v26.13.1");
+  emit_line(&line, STDERR_FILENO, 0);
+  dispose_line(&line);
+  tsllvm_rt_heap_pop_roots(&roots);
+  _Exit(1);
+}
+
+static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
+                                                    const char *excerpt,
+                                                    size_t length,
+                                                    bool esm_startup) {
+  if (is_error(value)) {
+    // Error.prototype.stack is an accessor, so instances carry the snapshot
+    // in a private slot; Error.captureStackTrace or an assignment leaves an
+    // own stack property instead.
+    if (RT_LINKED(TSLLVM_LINK_STACKS) &&
+        (own_stack_slot(as_object(value)) ||
+         own_slot(as_object(value), fatal_stack_key()) != MISSING_SLOT))
+      report_error_stack(value, excerpt, length, esm_startup);
+    report_exception_value(value);
+  }
   if (length)
     tsllvm_rt_console_write(STDERR_FILENO, excerpt, length);
   CONSOLE_LINE(line);
@@ -128,7 +194,7 @@ RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
         tsllvm_source_read_u32(exception.site + TSLLVM_THROW_EXCERPT_LENGTH);
     report_with_excerpt(exception.value,
                         (const char *)exception.site + TSLLVM_THROW_EXCERPT,
-                        length);
+                        length, false);
   }
   report_exception_value(exception.value);
 }
@@ -140,11 +206,11 @@ RT_NORETURN RT_COLD void tsllvm_rt_report_esm_exception(void) {
   static const char excerpt[] = "\nnode:internal/modules/run_main:111\n"
                                 "    triggerUncaughtException(\n"
                                 "    ^\n";
-  report_with_excerpt(value, excerpt, sizeof(excerpt) - 1);
+  report_with_excerpt(value, excerpt, sizeof(excerpt) - 1, true);
 }
 
 static RT_NORETURN RT_COLD void report_microtask_exception(void) {
   tsv value = tsllvm_rt_take_exception();
   static const char excerpt[] = "\n<anonymous_script>:0\n\n";
-  report_with_excerpt(value, excerpt, sizeof(excerpt) - 1);
+  report_with_excerpt(value, excerpt, sizeof(excerpt) - 1, false);
 }

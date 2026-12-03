@@ -42,6 +42,12 @@ const uint8_t *TSLLVM_NULLABLE tsllvm_rt_stack_site_at(uint64_t depth) {
   return frame ? frame->site : NULL;
 }
 
+static const char *TSLLVM_NONNULL
+stack_site_file(const uint8_t *TSLLVM_NONNULL site) {
+  return (const char *)site + TSLLVM_STACK_NAME +
+         tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
+}
+
 tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site,
                                  uint64_t bare) {
   if (!active_site)
@@ -49,7 +55,7 @@ tsv tsllvm_rt_stack_format_frame(const uint8_t *TSLLVM_NULLABLE active_site,
   const uint8_t *site = active_site;
   uint32_t name_len = tsllvm_source_read_u32(site + TSLLVM_STACK_NAME_LENGTH);
   const char *name = (const char *)site + TSLLVM_STACK_NAME;
-  const char *file = name + name_len;
+  const char *file = stack_site_file(site);
   size_t file_len = strlen(file);
   uint32_t flags = tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS);
   bool constructor = (flags & TSLLVM_STACK_CONSTRUCTOR) != 0;

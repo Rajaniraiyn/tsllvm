@@ -190,12 +190,16 @@ assignment stores the replacement without formatting the snapshot.
 Error construction reads the frame limit after message and cause
 evaluation. The constructor captures when a source call scope is active.
 An active scope can root its function object when capture needs to trim
-through a caller. Trimming skips through the nearest matching function
+through a caller. A direct call carries this identity when its declaration
+already materializes a function object. Trimming skips through the nearest matching function
 identity and applies the frame limit to the remaining sites. An absent
 match yields an empty trace, including when another closure has the same
 compiled entry.
-The PC records construction and async flags outside the display name. The
-default stack and `CallSite.prototype.toString` can share the frame formatter,
+The PC records construction and async flags outside the display name.
+At synchronous process entry, the bottom source PC selects the pinned
+CommonJS or ESM loader frames. A module resuming from await uses its
+reaction ancestry. The default stack and `CallSite.prototype.toString`
+can share the frame formatter,
 with the line prefix supplied only for the default stack.
 The first read of a snapshot can call `Error.prepareStackTrace` with the
 captured object and an array of CallSite objects. The default formatter
@@ -342,8 +346,11 @@ host dispatch, nested formatting and synchronous iterator closing.
 Fatal inspection of non-Error objects runs after the completion reaches the
 host. It uses the shared inspector at depth five with custom inspection
 disabled and roots the thrown value across observable `stack` property
-reads. Fatal Error inspection and broader exotic object coverage are
-tracked with the JS stack work.
+reads. For an Error with an own stack, startup reports use the CommonJS
+throw excerpt or the ESM creation excerpt from its first captured PC.
+When ESM has no usable creation frame, the report uses the loader rethrow
+excerpt. Inspection of additional Error properties and broader exotic
+object coverage are tracked with the JS stack work.
 [#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
 [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
 [#278](https://github.com/Rajaniraiyn/tsllvm/pull/278),

@@ -26,8 +26,8 @@ pub(super) fn propagate(module: &mut Module<'_, '_>, uses: Vec<(usize, SymbolId,
                     Use::Typeof => continue,
                     Use::Call if user == target => continue,
                     Use::Call if !commonjs && callee.captures.is_empty() => {
-                        // A direct call only needs the function object once
-                        // the callee has an environment to pass.
+                        // Resolve direct uses after collecting environments
+                        // and materialized function identities.
                         calls
                             .deferred
                             .entry(target)
@@ -41,6 +41,13 @@ pub(super) fn propagate(module: &mut Module<'_, '_>, uses: Vec<(usize, SymbolId,
             module.closures.materialized.insert(target);
         }
         calls.capture(module, user, symbol);
+    }
+    if module.tracks_stack_sites {
+        for target in &module.closures.materialized {
+            if let Some(waiting) = calls.deferred.remove(target) {
+                calls.ready.extend(waiting);
+            }
+        }
     }
     while let Some((user, symbol)) = calls.ready.pop() {
         calls.capture(module, user, symbol);
