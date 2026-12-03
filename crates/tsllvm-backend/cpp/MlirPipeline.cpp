@@ -114,6 +114,8 @@ int compileProgram(llvm::StringRef mlirText, const RuntimeBitcode &bitcode,
   initialDemand.bindings[TSLLVM_REALM_Temporal] = linkTemporal;
   initialDemand.features = (initialDemand.features & ~TSLLVM_LINK_TEMPORAL) |
                            (linkTemporal ? TSLLVM_LINK_TEMPORAL : 0);
+  if (linkTemporal && temporal.instant)
+    initialDemand.features |= TSLLVM_LINK_TEMPORAL_INSTANT | TSLLVM_LINK_BIGINT;
   PrimitiveLocaleDemand primitiveLocaleDemand;
   if (requirements) {
     *requirements = initialDemand.normalization ? TsllvmLink_normalization : 0;

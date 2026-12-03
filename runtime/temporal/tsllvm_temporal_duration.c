@@ -303,10 +303,6 @@ DURATION_NATIVE(subtract) {
 
 static bool temporal_duration_precision(tsv options,
                                         ToStringRoundingOptions *format) {
-  static const char *const rounding_modes[] = {
-      "ceil",      "floor",      "expand",    "trunc",    "halfCeil",
-      "halfFloor", "halfExpand", "halfTrunc", "halfEven",
-  };
   static const char *const units[] = {
       "nanosecond",  "microsecond",  "millisecond",  "second",
       "nanoseconds", "microseconds", "milliseconds", "seconds",
@@ -316,32 +312,10 @@ static bool temporal_duration_precision(tsv options,
     type_error("Temporal.Duration options must be an object");
     return false;
   }
-  tsv digits = get_property(options, ascii("fractionalSecondDigits"));
-  if (digits == TSV_EXCEPTION)
+  if (!temporal_fractional_digits(options, service, &format->precision) ||
+      !temporal_rounding_mode(options, service, RoundingMode_Trunc,
+                              &format->rounding_mode))
     return false;
-  if (is_num(digits)) {
-    double value = to_d(digits);
-    if (!(value >= 0 && floor(value) <= 9)) {
-      range_error("fractionalSecondDigits must be between 0 and 9");
-      return false;
-    }
-    format->precision.precision =
-        (OptionU8){.ok = (uint8_t)value, .is_ok = true};
-  } else if (digits != TSV_UNDEFINED) {
-    tsstr *text = to_string(digits);
-    if (!text)
-      return false;
-    if (!str_eq(text, ascii("auto"))) {
-      intl_invalid_option(service, "fractionalSecondDigits", text);
-      return false;
-    }
-  }
-  int rounding = intl_string_option(options, service, "roundingMode",
-                                    rounding_modes, 9, RoundingMode_Trunc);
-  if (rounding < 0)
-    return false;
-  format->rounding_mode =
-      (RoundingMode_option){.ok = (RoundingMode)rounding, .is_ok = true};
   int unit = intl_string_option(options, service, "smallestUnit", units, 8, 8);
   if (unit < 0)
     return false;

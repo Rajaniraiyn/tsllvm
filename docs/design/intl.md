@@ -674,6 +674,13 @@ object. Provider results transfer their numeric values to the runtime
 and the C adapter releases the native result. Prototype, realm and brand
 operations continue to use the shared runtime machinery.
 
+Instant stores the provider's exact epoch-nanosecond representation inline
+and uses runtime BigInt coercion and boxing. Its methods return Duration
+for differences. A separate link feature retains Instant for direct
+references, computed access and escaped namespaces. Literal Duration-only
+access can omit Instant. UTC and fixed-offset Instant formatting use the
+same provider without a zone-data resource.
+
 Named time zones use the Node ICU bundle's `zoneinfo64.res` through
 `ZoneInfo64TzdbProvider`. Keep the zone resource independent of the Duration
 slice. The source and version are shared with Date and Intl.

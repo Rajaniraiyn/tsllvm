@@ -161,5 +161,7 @@ REALM_FIELD(tsv, text_decoder_prototype, )
 REALM_FIELD(tsv, temporal_namespace, )
 REALM_FIELD(tsv, temporal_duration_constructor, )
 REALM_FIELD(tsv, temporal_duration_prototype, )
+REALM_FIELD(tsv, temporal_instant_constructor, )
+REALM_FIELD(tsv, temporal_instant_prototype, )
 #endif
 #undef REALM_FIELD
