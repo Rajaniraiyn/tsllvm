@@ -90,6 +90,25 @@ static bool intrinsicNeedsNativeDispatch(uint64_t id) {
   }
 }
 
+static bool observesArrayFromAsync(mlir::Operation *op) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  if (isa<ArrayConstructorOp>(op))
+    return true;
+  if (auto get = dyn_cast<RealmGetOp>(op))
+    return get.getName() == "Array";
+  if (auto key = dyn_cast<StringOp>(op))
+    return key.getValue() == "fromAsync";
+  if (auto get = dyn_cast<ObjectGetOp>(op)) {
+    Value key = unwrapLookupKey(get.getRight());
+    if (auto name = key.getDefiningOp<StringOp>())
+      return name.getValue() == "constructor";
+    return !key.getDefiningOp<NumberOp>() &&
+           unwrapLookupValue(get.getLeft()).getDefiningOp<ArrayNewOp>();
+  }
+  return false;
+}
+
 static InitialLinkDemand
 collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
                          bool pruneFeatures, bool scanNormalization,
@@ -106,6 +125,7 @@ collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
   bool gatherLazyBindings = pruneRuntime;
   bool createsRealms = false;
   bool nativeDispatch = false;
+  bool arrayFromAsync = false;
   bool asyncDrain = false;
   bool decimalParser = !pruneRuntime;
   unsigned families = 0;
@@ -129,6 +149,8 @@ collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
           families |= realmFamily(realmBindingForIntrinsic(call.getId()));
           nativeDispatch |= intrinsicNeedsNativeDispatch(call.getId());
         }
+        if (!arrayFromAsync)
+          arrayFromAsync = observesArrayFromAsync(op);
         if (isa<CommonJSPartialExportsOp>(op))
           families |= TSLLVM_LINK_PROXY;
         createsRealms |= isa<Test262InstallOp>(op);
@@ -164,6 +186,14 @@ collectInitialLinkDemand(mlir::ModuleOp module, bool pruneRuntime,
 
   if (pruneRuntime) {
     demand.bindings = bindings;
+    arrayFromAsync |=
+        gatherLazyBindings && lazyBindings[TSLLVM_REALM_Array] != 0;
+    if (arrayFromAsync) {
+      demand.features |= TSLLVM_LINK_ARRAY_FROM_ASYNC;
+      nativeDispatch = true;
+    } else {
+      demand.features &= ~TSLLVM_LINK_ARRAY_FROM_ASYNC;
+    }
 #define REALM_NATIVE_DISPATCH(name, entry)                                     \
   if (gatherLazyBindings)                                                      \
     demand.bindings[TSLLVM_REALM_##name] = lazyBindings[TSLLVM_REALM_##name];  \

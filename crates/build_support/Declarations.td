@@ -1262,6 +1262,7 @@ ARRAY_METHOD(Prototype, with, 2, array_with, ReadOrWriteOrCall)
 ARRAY_METHOD(Prototype, copyWithin, 2, array_copy_within, ReadOrWriteOrCall)
 #ifndef TSLLVM_CONSOLE_COMPILER
 ARRAY_METHOD(Prototype, toLocaleString, 0, array_to_locale_string, ReadOrWriteOrCall)
+ARRAY_METHOD(Static, fromAsync, 1, array_from_async, ReadOrWriteOrCall)
 #endif
 #endif
 

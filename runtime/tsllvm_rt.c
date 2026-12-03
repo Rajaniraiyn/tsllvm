@@ -1314,6 +1314,7 @@ static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
 RT_NORETURN void tsllvm_rt_report_exception(void);
 RT_NORETURN void tsllvm_rt_report_esm_exception(void);
 static RT_NORETURN void report_microtask_exception(void);
+static void activate_dynamic_dispatcher(void);
 void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 // clang-format off
 #include "core/tsllvm_dispatch.c"
@@ -1321,6 +1322,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "async/tsllvm_async_iterator_prototype.c"
 #include "async/tsllvm_async_generators.c"
 #include "async/tsllvm_async_iterators.c"
+#include "arrays/tsllvm_array_from_async.c"
 #include "async/tsllvm_async_frames.c"
 #include "async/tsllvm_suspendable_constructors.c"
 #include "modules/tsllvm_module_evaluation.c"

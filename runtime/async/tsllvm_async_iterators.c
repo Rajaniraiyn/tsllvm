@@ -5,6 +5,19 @@ typedef struct {
   unsigned delegate_action;
 } tsasync_iterator;
 
+static tsasync_iterator *async_iterator_from_method(tsv source, tsv method,
+                                                    bool synchronous,
+                                                    const char *message) {
+  tsiterator_record iterator;
+  if (!iterator_from_named_method(&iterator, source, method, message))
+    return NULL;
+  tsasync_iterator *record =
+      heap_alloc_layout(sizeof *record, HEAP_ASYNC_ITERATOR);
+  *record =
+      (tsasync_iterator){.iterator = iterator, .synchronous = synchronous};
+  return record;
+}
+
 tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source, const char *message,
                                                 uint64_t length) {
   if (nullish(source)) {
@@ -28,18 +41,11 @@ tsasync_iterator *tsllvm_rt_async_iterator_open(tsv source, const char *message,
       array_callback_error(method);
     return NULL;
   }
-  tsiterator_record iterator;
-  if (!iterator_from_named_method(
-          &iterator, source, method,
-          synchronous
-              ? "Result of the Symbol.iterator method is not an object"
-              : "Result of the Symbol.asyncIterator method is not an object"))
-    return NULL;
-  tsasync_iterator *record =
-      heap_alloc_layout(sizeof *record, HEAP_ASYNC_ITERATOR);
-  *record =
-      (tsasync_iterator){.iterator = iterator, .synchronous = synchronous};
-  return record;
+  return async_iterator_from_method(
+      source, method, synchronous,
+      synchronous
+          ? "Result of the Symbol.iterator method is not an object"
+          : "Result of the Symbol.asyncIterator method is not an object");
 }
 
 tsv tsllvm_rt_async_iterator_result(tsv result) {
