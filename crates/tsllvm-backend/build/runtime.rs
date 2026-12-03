@@ -69,7 +69,11 @@ impl Compiler {
             .flag("-ffp-contract=off")
             .include(&sources.ryu)
             .file(sources.root.join("tsllvm_rt.c"))
-            .file(sources.root.join(runtime_clang::FDLIBM_SOURCE));
+            .files(
+                runtime_clang::NUMBER_SOURCES
+                    .iter()
+                    .map(|source| sources.root.join(source)),
+            );
         if let Some(sdk) = &self.sdk {
             console.flag("-isysroot").flag(sdk);
         }
@@ -151,16 +155,24 @@ impl Compiler {
         }
         run(&mut decimal);
 
-        let native_fdlibm =
+        let native_numbers =
             (env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux")).then(|| {
-                let object = out.join("tsllvm_fdlibm.o");
-                run(Command::new(&self.clang)
-                    .args(runtime_clang::FLAGS)
-                    .arg("-c")
-                    .arg(sources.root.join(runtime_clang::FDLIBM_SOURCE))
-                    .arg("-o")
-                    .arg(&object));
-                object
+                runtime_clang::NUMBER_SOURCES
+                    .iter()
+                    .enumerate()
+                    .map(|(index, source)| {
+                        let object = out.join(format!("tsllvm_numbers_{index}.o"));
+                        run(Command::new(&self.clang)
+                            .args(runtime_clang::FLAGS)
+                            .arg("-I")
+                            .arg(&sources.ryu)
+                            .arg("-c")
+                            .arg(sources.root.join(source))
+                            .arg("-o")
+                            .arg(&object));
+                        object
+                    })
+                    .collect::<Vec<_>>()
             });
 
         for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
@@ -181,10 +193,9 @@ impl Compiler {
                 }
                 command
             };
-            let units = runtime_clang::SOURCES
-                .iter()
+            let units = runtime_clang::bitcode_sources()
                 .enumerate()
-                .map(|(index, &source)| {
+                .map(|(index, source)| {
                     let unit = out.join(format!("tsllvm_rt_{encoding}_{index}.bc"));
                     run(compile_runtime(source)
                         .args(["-emit-llvm", "-DTSLLVM_WITH_FAST_FLOAT"])
@@ -197,7 +208,7 @@ impl Compiler {
                 .args(units)
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
-            if let Some(fdlibm) = &native_fdlibm {
+            if let Some(numbers) = &native_numbers {
                 let core = out.join(format!("tsllvm_rt_{encoding}_core.o"));
                 run(compile_runtime("tsllvm_rt.c")
                     .args([
@@ -211,7 +222,7 @@ impl Compiler {
                 run(Command::new(&self.clang)
                     .args(["-r", "-nostdlib"])
                     .arg(&core)
-                    .arg(fdlibm)
+                    .args(numbers)
                     .arg("-o")
                     .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
             }

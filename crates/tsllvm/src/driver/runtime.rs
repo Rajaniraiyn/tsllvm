@@ -148,7 +148,7 @@ fn compile_bitcode(
         key.update(field);
     }
     let mut inputs = Vec::new();
-    for (index, source) in runtime_clang::SOURCES.iter().enumerate() {
+    for (index, source) in runtime_clang::bitcode_sources().enumerate() {
         let input = format!("runtime-{index}.i");
         run_tool(
             BuildStage::Runtime,

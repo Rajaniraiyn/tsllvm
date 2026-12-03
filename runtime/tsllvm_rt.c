@@ -565,7 +565,7 @@ STATIC_STR(s_default_label, "default")
 // Number -> string
 //===----------------------------------------------------------------------===//
 
-#include "numbers/tsllvm_shortest_decimal.c"
+#include "numbers/tsllvm_shortest_decimal.h"
 
 /// Number::toString(10) (ECMA-262 6.1.6.1.20). out must hold >= 32 bytes.
 static int num_format(double d, char *out) {
@@ -726,7 +726,8 @@ static const uint16_t *scan_decimal(const uint16_t *p, const uint16_t *end,
   return q;
 }
 
-#include "numbers/tsllvm_decimal.c"
+#include "numbers/tsllvm_decimal.h"
+#include "numbers/tsllvm_decimal_fallback.c"
 
 /// StringToNumber (ECMA-262 7.1.4.1.1).
 static double str_to_num(tsstr *s) {
