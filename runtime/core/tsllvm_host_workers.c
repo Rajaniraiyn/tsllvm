@@ -61,6 +61,19 @@ static uintptr_t host_watch_generation;
 static void (*host_harvest_ring)(tsjobs *);
 enum { HOST_POLL_BATCH = 16 };
 
+static struct {
+  bool enabled;
+  uint64_t wakeups, batches, completions, ring_successes;
+} host_io_stats;
+
+static void host_report_io(void) {
+  fprintf(stderr,
+          "tsllvm-io wakeups=%" PRIu64 " batches=%" PRIu64
+          " completions=%" PRIu64 " ring=%" PRIu64 "\n",
+          host_io_stats.wakeups, host_io_stats.batches,
+          host_io_stats.completions, host_io_stats.ring_successes);
+}
+
 #ifdef __linux__
 static int worker_epoll = -1;
 
@@ -205,6 +218,8 @@ static tsjob *host_provider_poll(int timeout) {
   tsjobs batch = {0};
   for (int i = 0; i < count; ++i) {
     if (!events[i]) {
+      if (host_io_stats.enabled)
+        ++host_io_stats.wakeups;
       worker_consume_wake();
       pthread_mutex_lock(&worker_lock);
       batch = worker_finished;
@@ -228,6 +243,11 @@ static tsjob *host_provider_poll(int timeout) {
       host_unregister_read(watch->fd, false);
       append_job(&batch, &watch->request->completion);
     }
+  }
+  if (host_io_stats.enabled && batch.first) {
+    ++host_io_stats.batches;
+    for (tsjob *job = batch.first; job; job = job->next)
+      ++host_io_stats.completions;
   }
   return batch.first;
 }
@@ -267,6 +287,8 @@ static int host_start_provider(void) {
   worker_wake = worker_open_wake();
   if (worker_wake < 0)
     return errno;
+  if (!host_io_stats.enabled && getenv("TSLLVM_IO_STATS"))
+    host_io_stats.enabled = atexit(host_report_io) == 0;
   host_poll = host_provider_poll;
   return 0;
 }

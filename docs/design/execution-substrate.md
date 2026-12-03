@@ -262,6 +262,11 @@ Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain
   `TSLLVM_IO_URING=off` forces the pool for comparison. The owner can request
   ring cancellation by the original token. The cancel CQE releases its
   submission slot, and the original CQE acknowledges terminal ownership.
+  The Linux `bench:io` task runs the same executable with default selection
+  and with the ring forced off. It times submission through the Promise
+  reaction and reports p95 and p99. Separate runs with `TSLLVM_IO_STATS=1`
+  count harvested wakeups, nonempty batches and successful ring operations,
+  so the report can identify a runner on which the ring was unavailable.
 - **DNS.** `node:dns/promises.lookupService` submits `getnameinfo` to a
   lazy lane with up to two threads and its own waiting queue. Blocking name
   lookups cannot occupy the filesystem workers. Both lanes publish to the

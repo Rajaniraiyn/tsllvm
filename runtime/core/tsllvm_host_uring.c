@@ -40,6 +40,8 @@ static void host_ring_harvest(tsjobs *batch) {
     tshost_ring_entry *entry =
         &host_ring.entries[cqe->user_data % HOST_RING_SIZE];
     if (entry->request && entry->token == cqe->user_data) {
+      if (host_io_stats.enabled && cqe->res >= 0)
+        ++host_io_stats.ring_successes;
       *entry->error = cqe->res < 0 ? -cqe->res : 0;
       append_job(batch, &entry->request->completion);
       entry->request = NULL;
