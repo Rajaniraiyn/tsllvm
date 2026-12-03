@@ -1,5 +1,6 @@
 //! Generates src/lib.rs's mirror of cpp/BackendAbi.def.
 
+use crate::def;
 use std::{fmt::Write as _, path::Path, process::Command};
 
 const RECORDS: [&str; 5] = [
@@ -10,18 +11,8 @@ const RECORDS: [&str; 5] = [
     "PHASE_TIMING",
 ];
 
-pub fn generate(mut cc: Command, def: &Path) -> String {
-    // Each macro expands to itself, so the preprocessor only strips comments
-    // and conditionals.
-    for record in RECORDS {
-        cc.arg(format!("-D{record}(...)={record}(__VA_ARGS__)"));
-    }
-    let output = cc.args(["-E", "-P", "-x", "c"]).arg(def).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+pub fn generate(mut cc: Command, input: &Path) -> String {
+    let source = def::preprocess(&mut cc, input, &RECORDS);
     let [
         mut options,
         mut flags,
@@ -29,15 +20,12 @@ pub fn generate(mut cc: Command, def: &Path) -> String {
         mut decode,
         mut timings,
     ] = [(); 5].map(|()| String::new());
-    for line in String::from_utf8(output.stdout).unwrap().lines() {
-        let Some((record, fields)) = line.trim().split_once('(') else {
-            continue;
-        };
-        let fields: Vec<_> = fields
-            .trim_end_matches(')')
-            .split(',')
-            .map(str::trim)
-            .collect();
+    for def::Row {
+        line,
+        record,
+        fields,
+    } in def::rows(&source)
+    {
         let (out, row): (&mut String, _) = match (record, fields.as_slice()) {
             ("COMPILE_OPTION", [ty, name]) => {
                 let ty = match *ty {

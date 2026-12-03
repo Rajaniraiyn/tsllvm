@@ -4,6 +4,9 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[path = "../build_support/def.rs"]
+mod def;
+
 const HELPERS: &str = "../../runtime/abi/tsllvm_regexp_helpers.def";
 
 fn camel(name: &str) -> String {
@@ -14,28 +17,29 @@ fn camel(name: &str) -> String {
 
 // Mirror the emitter's op codes from the helper manifest.
 fn generate_ops(out: &Path) {
-    let mut cc = cc::Build::new().get_compiler().to_command();
-    for record in [
-        "REGEXP_STEP",
-        "REGEXP_CHARACTER",
-        "REGEXP_OP",
-        "REGEXP_EXIT",
-    ] {
-        cc.arg(format!("-D{record}(...)={record}(__VA_ARGS__)"));
-    }
-    let output = cc.args(["-E", "-P", "-x", "c", HELPERS]).output().unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+    let source = def::preprocess(
+        &mut cc::Build::new().get_compiler().to_command(),
+        Path::new(HELPERS),
+        &[
+            "REGEXP_STEP",
+            "REGEXP_CHARACTER",
+            "REGEXP_OP",
+            "REGEXP_EXIT",
+        ],
     );
     let [mut steps, mut names, mut ops, mut exits] = [(); 4].map(|()| String::new());
-    let mut op = 0;
-    for line in String::from_utf8(output.stdout).unwrap().lines() {
-        let Some((record, name)) = line.trim().split_once('(') else {
-            continue;
+    for (
+        op,
+        def::Row {
+            line,
+            record,
+            fields,
+        },
+    ) in def::rows(&source).enumerate()
+    {
+        let [name] = fields.as_slice() else {
+            panic!("invalid RegExp helper record: {line}");
         };
-        let name = name.trim_end_matches(')');
         let variant = camel(name);
         let (out, row): (&mut String, _) = match record {
             "REGEXP_STEP" => {
@@ -47,7 +51,6 @@ fn generate_ops(out: &Path) {
             _ => panic!("unrecognized RegExp helper record: {line}"),
         };
         writeln!(out, "{row}").unwrap();
-        op += 1;
     }
     std::fs::write(
         out.join("actions.rs"),
@@ -67,7 +70,7 @@ fn generate_ops(out: &Path) {
 
 fn main() {
     let source = "../../runtime/regexp/tsllvm_regexp_native.c";
-    for path in ["../../runtime/regexp", HELPERS] {
+    for path in ["../../runtime/regexp", HELPERS, "../build_support/def.rs"] {
         println!("cargo:rerun-if-changed={path}");
     }
     generate_ops(&PathBuf::from(env::var_os("OUT_DIR").unwrap()));

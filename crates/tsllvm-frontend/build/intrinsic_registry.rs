@@ -1,3 +1,4 @@
+use crate::def;
 use std::{
     fmt::Write as _,
     fs,
@@ -18,12 +19,11 @@ fn checked_output(command: &mut Command) -> Output {
 }
 
 pub(super) fn preprocess(cc: impl Fn() -> Command, runtime: &Path, out: &Path) -> String {
-    let records = checked_output(
-        cc().args(["-E", "-P", "-Werror", "-I"])
-            .arg(runtime)
-            .arg("build/intrinsic_registry.c"),
+    let records = def::preprocess(
+        cc().args(["-Werror", "-I"]).arg(runtime),
+        Path::new("build/intrinsic_registry.c"),
+        &[],
     );
-    let records = String::from_utf8(records.stdout).expect("UTF-8 intrinsic registry");
     let (rust, assertions) = generate(&records);
     let check = out.join("intrinsic_id_check.c");
     fs::write(&check, assertions).expect("write intrinsic ABI assertions");
@@ -64,16 +64,12 @@ fn generate(source: &str) -> (String, String) {
         "#define CHECK_ID(name, id) _Static_assert(name == id, #name \" ID drift\")\n"
     )
     .to_owned();
-    for line in source
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
+    for def::Row {
+        line,
+        record,
+        fields,
+    } in def::rows(source)
     {
-        let (record, fields) = line
-            .split_once('(')
-            .and_then(|(record, fields)| Some((record, fields.strip_suffix(')')?)))
-            .unwrap_or_else(|| panic!("invalid preprocessed intrinsic record: {line}"));
-        let fields: Vec<_> = fields.split(',').map(str::trim).collect();
         let enum_name = match (record, fields.as_slice()) {
             ("RECORD_CONSOLE_METHOD", [name, kind, keyword]) => {
                 writeln!(formatters, "    {kind},").unwrap();
