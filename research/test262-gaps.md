@@ -1,5 +1,8 @@
 # Test262 execution gaps
 
+The [current blocker report](blocker-report.md) ranks newer CI evidence and the
+real-package corpus. This page records the earlier full-run investigation.
+
 The latest full report tested compiler `b35c873f` at `-O2` against Test262
 `4e4505c343d6`. All 32 JSON partitions cover the same 94,703 variant IDs as
 the preceding report. Three variants gained pass status and 38 lost it.
