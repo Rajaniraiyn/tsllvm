@@ -139,6 +139,11 @@ description = "Verify heap ceilings and measure collection on a small Linux samp
 depends = ["build"]
 run = "node scripts/gc-check.ts"
 
+[tasks."test:gc-rss"]
+description = "Check peak RSS at 1x and 10x workload lengths in both value encodings"
+depends = ["build"]
+run = "node scripts/gc-check.ts --rss-bound"
+
 [tasks.test262]
 description = "test262 parse-phase conformance of the front end"
 depends = ["build"]

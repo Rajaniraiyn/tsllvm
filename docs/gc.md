@@ -141,6 +141,12 @@ The collection threshold grows with the bytes that survive collection, with a mi
 
 ### Collection measurements
 
+`mise run test:gc-rss` runs the host-turn, synchronous loop, and Map workloads
+at 1× and 10× their original lengths. It checks both value encodings against Node
+and keeps the existing 80 MiB RSS and 32 MiB arena ceilings. The 10× workload
+can use up to 8 MiB more peak RSS than its 1× counterpart, allowing one minimum
+collection interval of variation.
+
 The O2 Linux measurements below come from stack head `36ec9207` before rebasing onto the native FFI merge. Each timing is the median of three fresh processes on one runner. The switch changes collection scheduling in the same executable. Both workloads matched Node byte for byte. [CI compatibility job](https://github.com/Rajaniraiyn/tsllvm/actions/runs/46455698692/job/141981428716)
 
 | Encoding | Host workload bytes | Allocation-free executable bytes | Median host ms, GC enabled | Median host ms, GC disabled |
