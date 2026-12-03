@@ -208,6 +208,11 @@ The [big-project probe](../../research/05-survey.md#9-large-real-projects) found
 | TypeScript | Enums, namespaces, decorator metadata, `satisfies`, const type parameters; align with `erasableSyntaxOnly` and `isolatedDeclarations`. Types stay hints |
 | Open issues | #186, #146, #143 (design drift). Closed: #622, #618, #538 (#632, #633, #634) |
 
+A disk-backed Script with `import()` uses the same resolver and module
+evaluation records as a Node module. Its entry executes as a Script before
+the dispatcher drains import jobs. The Script's filename supplies the
+referrer, and importing that filename loads a separate Node module record.
+
 ## Phase 4: RegExp and dynamic code
 
 - Select a RegExp strategy per pattern at compile time:

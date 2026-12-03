@@ -200,7 +200,7 @@ impl Module<'_, '_> {
             g.line(concat!("%new_target = ", dyn_op_name!(Undefined)).into());
         }
         if idx == 0
-            && self.linked.is_none()
+            && !commonjs
             && info.uses_this
             && self
                 .eval_entry
@@ -237,9 +237,6 @@ impl Module<'_, '_> {
         if commonjs && idx != 0 {
             let i = info.captures.len() + usize::from(info.captures_this());
             g.line(format!("%wrapper = {}", g.capture_op(i, "!dyn.value")));
-        }
-        if idx == 0 && !commonjs && self.linked.is_some() && info.uses_this {
-            g.line(concat!("%receiver = ", dyn_op_name!(Undefined)).into());
         }
         if info.captures_arguments() {
             let i = info.captures.len() + usize::from(info.captures_this()) + usize::from(commonjs);
@@ -320,7 +317,9 @@ impl Module<'_, '_> {
             FunctionNode::Script if self.exposes_script_bindings() => {
                 g.global_script_body(&program.body)?;
             }
-            FunctionNode::Script if self.linked.is_some() => g.linked_body(&program.body)?,
+            FunctionNode::Script if self.linked.is_some() && !self.script_goal => {
+                g.linked_body(&program.body)?;
+            }
             FunctionNode::Script => g.function_body(&program.body)?,
             FunctionNode::StaticBlock(block) => g.function_body(&block.body)?,
             FunctionNode::Field(field) => {

@@ -11,6 +11,9 @@ pub(super) fn register(out: &mut String, graph: &Graph, order: &[ModuleId]) {
         dyn_op_module_allocate = crate::dyn_ops::DynOp::ModuleAllocate
     );
     for &id in order {
+        if graph.is_script(id) {
+            continue;
+        }
         let commonjs = graph.is_commonjs(id);
         let body = if commonjs { "import" } else { "eval" };
         let dependencies = if commonjs {

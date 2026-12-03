@@ -48,7 +48,7 @@ impl Module<'_, '_> {
                 }
             }
         }
-        if !commonjs {
+        if !commonjs && !self.script_goal {
             init.hoist_functions(&program.body);
         }
         FunctionBuilder::new(&format!("mod{}.init", linked.id)).begin(&mut out);
@@ -65,12 +65,12 @@ impl Module<'_, '_> {
         }
         if commonjs {
             self.emit_commonjs_loader(&mut out, flow)?;
-        } else if !linked.graph.uses_module_evaluation_table() {
+        } else if !self.script_goal && !linked.graph.uses_module_evaluation_table() {
             let mut loader = String::new();
             emit_loader(&mut loader, linked);
             Location::Named("ES module loader").template(&mut out, &loader);
         }
-        if linked.graph.uses_module_evaluation_table() {
+        if !self.script_goal && linked.graph.uses_module_evaluation_table() {
             async_modules::emit_loader(&mut out, linked.graph, linked.id);
         }
         if linked.graph.has_esm_require_record(linked.id) {

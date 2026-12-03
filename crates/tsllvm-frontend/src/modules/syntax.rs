@@ -9,7 +9,7 @@ use oxc_span::{SourceType, Span};
 use super::{commonjs, requests, resolution::File};
 use crate::parse::{analyze_program, parse_as, source_type};
 
-pub(super) struct Syntax<'a> {
+pub(crate) struct Syntax<'a> {
     pub program: &'a Program<'a>,
     pub scoping: Scoping,
 }

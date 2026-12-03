@@ -29,7 +29,7 @@ use crate::diagnostics::{CompileError, LineIndex};
 use crate::intrinsic_registry::{self, Builtin};
 pub(crate) use resolution::RequireResolution;
 use resolution::{File, Mode, Resolution, Target};
-use syntax::Syntax;
+pub(crate) use syntax::Syntax;
 
 pub(crate) type ModuleId = usize;
 
@@ -170,6 +170,7 @@ pub(crate) fn load_graph<'a>(
     path: &Path,
     text: &str,
     ffi_paths: &[String],
+    entry_syntax: Option<Syntax<'a>>,
 ) -> Result<Graph<'a>, Vec<String>> {
     let file = File::from_path(path).map_err(|e| vec![e])?;
     let mut graph = Graph {
@@ -186,7 +187,7 @@ pub(crate) fn load_graph<'a>(
         require_cycles: require_cycles::RequireCycles::default(),
         esm_require_records: HashSet::new(),
     };
-    graph.load(file, text, None)?;
+    graph.load(file, text, None, entry_syntax)?;
     graph.observations = Observations::collect(&graph.modules);
     graph.commonjs_loader_observable = graph.modules.iter().any(|module| {
         matches!(module, Module::Source(source) if source.kind.is_commonjs()
@@ -254,11 +255,18 @@ impl<'a> Graph<'a> {
         file: File,
         text: &str,
         parent: Option<(ModuleId, Span)>,
+        entry_syntax: Option<Syntax<'a>>,
     ) -> Result<ModuleId, Vec<String>> {
         let id = self.modules.len();
-        self.files.insert(file.clone(), id);
-        let text = self.arena.alloc_str(text);
-        let goal = syntax::goal(self.arena, &file, text);
+        let (text, goal) = if let Some(syntax) = entry_syntax {
+            // Imports of this filename still load a separate Node module.
+            let kind = syntax.program.source_type;
+            (syntax.program.source_text, Ok((kind, Some(Ok(syntax)))))
+        } else {
+            self.files.insert(file.clone(), id);
+            let text = self.arena.alloc_str(text);
+            (text, syntax::goal(self.arena, &file, text))
+        };
         self.modules.push(Module::Source(Box::new(Source {
             file,
             text,
@@ -373,7 +381,7 @@ impl<'a> Graph<'a> {
                         self.error(id, span, &format!("{}: {e}", file.path.display()))
                     })?
                 };
-                self.load(file, &text, Some((id, span)))
+                self.load(file, &text, Some((id, span)), None)
             }
             Target::Builtin(name) => {
                 let builtin = intrinsic_registry::builtin_module(&name).ok_or_else(|| {
@@ -629,6 +637,10 @@ impl<'a> Graph<'a> {
 
     pub(crate) fn is_module(&self, id: ModuleId) -> bool {
         self.source(id).kind.is_module()
+    }
+
+    pub(crate) fn is_script(&self, id: ModuleId) -> bool {
+        self.source(id).kind.is_script()
     }
 
     pub(crate) fn source_path(&self, id: ModuleId) -> &Path {

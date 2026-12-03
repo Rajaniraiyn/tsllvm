@@ -89,7 +89,11 @@ fn emit_modules(
             .emit(
                 program,
                 scoping,
-                hints(graph, id),
+                if graph.is_script(id) {
+                    Hints::Off
+                } else {
+                    hints(graph, id)
+                },
                 linked,
                 graph.source_path(id),
             )
@@ -128,10 +132,11 @@ impl GraphEmitter {
             closures::analyze(program, scoping, Some(linked), legacy.as_ref(), locations)?;
         module.hints = hints;
         module.test262_host = self.test262_host;
-        module.throw_display_path = Some(if linked.graph.is_commonjs(linked.id) {
-            linked.graph.source_path(linked.id).display().to_string()
-        } else {
+        module.test262_script_globals = self.test262_host && module.uses_test262_eval(program);
+        module.throw_display_path = Some(if linked.graph.is_module(linked.id) {
             linked.graph.url(linked.id).to_owned()
+        } else {
+            path.display().to_string()
         });
         self.drives_dispatcher |= module.has_dynamic_constructor
             || module.has_eval
@@ -176,7 +181,7 @@ impl GraphEmitter {
         }
         if async_modules {
             async_modules::register(&mut entry, graph, order);
-            if !graph.is_commonjs(0) {
+            if graph.is_module(0) {
                 let prelink = graph.needs_commonjs_prelink(0);
                 if prelink {
                     commonjs::prelink::emit_gate(&mut entry, 0, "^link_error", "^linked");
@@ -201,9 +206,13 @@ impl GraphEmitter {
                 return Ok(());
             }
         }
+        let body = if graph.is_script(0) { "eval" } else { "load" };
+        let _ = writeln!(
+            entry,
+            "    %result = func.call @mod0.{body}() : () -> !dyn.value"
+        );
         entry.push_str(concat!(
-            "    %result = func.call @mod0.load() : () -> !dyn.value\n\
-             \x20   %failed = ",
+            "    %failed = ",
             dyn_op_name!(IsException),
             " %result\n\
              \x20   cf.cond_br %failed, ^error, ^done\n\
@@ -213,7 +222,7 @@ impl GraphEmitter {
             let _ = writeln!(
                 entry,
                 "    {dyn_op_async_drain} {}",
-                !graph.is_commonjs(0),
+                graph.is_module(0),
                 dyn_op_async_drain = crate::dyn_ops::DynOp::AsyncDrain
             );
         }

@@ -74,6 +74,49 @@ fn checked(output: Output) -> Output {
 }
 
 #[test]
+fn script_dynamic_import_uses_its_file_as_referrer() {
+    let mut test = Test::new();
+    test.input = test.path("script.js");
+    let source = r#"
+        function read() {
+            return import("./counter.mjs");
+        }
+        console.log(this === globalThis, (function () { return this; })() === globalThis);
+        read().then(async first => {
+            const second = await read();
+            console.log(first === second, first.answer);
+            try {
+                await import("./failure.mjs");
+            } catch (error) {
+                console.log(error.name);
+            }
+        });
+        console.log("script finished");
+    "#;
+    fs::write(&test.input, source).unwrap();
+    fs::write(
+        test.path("counter.mjs"),
+        "export const answer = await Promise.resolve(42);\n",
+    )
+    .unwrap();
+    fs::write(test.path("failure.mjs"), "throw new URIError('failure');\n").unwrap();
+
+    let expected = checked(
+        Command::new("node")
+            .current_dir(test.scratch.path())
+            .args(["--input-type=commonjs", "-e", source])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(
+        expected.stdout,
+        b"true true\nscript finished\ntrue 42\nURIError\n"
+    );
+    checked(test.build(&["--script", "-O0", "-o", "script"]));
+    assert_eq!(test.run("script"), expected.stdout);
+}
+
+#[test]
 fn rejects_incompatible_lowered_intrinsic_abi() {
     use tsllvm_backend::{CompileOptions, Outputs, ValueEncoding, compile};
 
