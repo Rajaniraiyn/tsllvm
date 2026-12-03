@@ -1,3 +1,6 @@
+#include "ArithmeticOverflow.h"
+#include "DifferenceSettings.h"
+#include "RoundingOptions.h"
 #include "ToStringRoundingOptions.h"
 
 static bool temporal_fractional_digits(tsv options, const char *service,
@@ -90,5 +93,79 @@ static bool temporal_rounding_increment(tsv options, OptionU32 *increment) {
     return false;
   }
   *increment = (OptionU32){.ok = (uint32_t)number, .is_ok = true};
+  return true;
+}
+
+static bool temporal_difference_options(tsv options, const char *service,
+                                        DifferenceSettings *settings) {
+  if (options == TSV_UNDEFINED)
+    return true;
+  if (!is_object(options)) {
+    type_error("Temporal options must be an object");
+    return false;
+  }
+  return temporal_unit(intl_get_option(options, "largestUnit"), service,
+                       "largestUnit", true, false, &settings->largest_unit) &&
+         temporal_rounding_increment(options, &settings->increment) &&
+         temporal_rounding_mode(options, service, RoundingMode_Trunc,
+                                &settings->rounding_mode) &&
+         temporal_unit(intl_get_option(options, "smallestUnit"), service,
+                       "smallestUnit", false, false, &settings->smallest_unit);
+}
+
+static bool temporal_round_options(tsv input, const char *service,
+                                   RoundingOptions *options) {
+  tsv unit = input;
+  if (!is_str(input)) {
+    if (!is_object(input)) {
+      type_error("Temporal rounding requires a unit or options");
+      return false;
+    }
+    if (!temporal_rounding_increment(input, &options->increment) ||
+        !temporal_rounding_mode(input, service, RoundingMode_HalfExpand,
+                                &options->rounding_mode))
+      return false;
+    unit = intl_get_option(input, "smallestUnit");
+  }
+  return temporal_unit(unit, service, "smallestUnit", false, true,
+                       &options->smallest_unit);
+}
+
+static bool temporal_string_options(tsv options, const char *service,
+                                    ToStringRoundingOptions *format) {
+  if (options != TSV_UNDEFINED && !is_object(options)) {
+    type_error("Temporal options must be an object");
+    return false;
+  }
+  return temporal_fractional_digits(options, service, &format->precision) &&
+         temporal_rounding_mode(options, service, RoundingMode_Trunc,
+                                &format->rounding_mode) &&
+         temporal_unit(intl_get_option(options, "smallestUnit"), service,
+                       "smallestUnit", false, false, &format->smallest_unit);
+}
+
+static bool temporal_integer(tsv value, double *integer) {
+  if (!numeric_value(value, integer))
+    return false;
+  if (isinf(*integer)) {
+    range_error("Expected a finite Temporal field");
+    return false;
+  }
+  *integer = integer_or_zero(*integer);
+  return true;
+}
+
+static bool temporal_overflow(tsv options, const char *service,
+                              ArithmeticOverflow *overflow) {
+  if (options != TSV_UNDEFINED && !is_object(options)) {
+    type_error("Temporal options must be an object");
+    return false;
+  }
+  static const char *const values[] = {"constrain", "reject"};
+  int value = intl_string_option(options, service, "overflow", values, 2,
+                                 ArithmeticOverflow_Constrain);
+  if (value < 0)
+    return false;
+  *overflow = (ArithmeticOverflow)value;
   return true;
 }

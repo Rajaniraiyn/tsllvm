@@ -232,24 +232,6 @@ INSTANT_NATIVE(subtract) {
                                      true);
 }
 
-static bool temporal_instant_difference_options(tsv options,
-                                                DifferenceSettings *settings) {
-  if (options == TSV_UNDEFINED)
-    return true;
-  if (!is_object(options)) {
-    type_error("Temporal.Instant options must be an object");
-    return false;
-  }
-  const char *service = "Temporal.Instant";
-  return temporal_unit(intl_get_option(options, "largestUnit"), service,
-                       "largestUnit", true, false, &settings->largest_unit) &&
-         temporal_rounding_increment(options, &settings->increment) &&
-         temporal_rounding_mode(options, service, RoundingMode_Trunc,
-                                &settings->rounding_mode) &&
-         temporal_unit(intl_get_option(options, "smallestUnit"), service,
-                       "smallestUnit", false, false, &settings->smallest_unit);
-}
-
 static tsv temporal_instant_difference(tsv receiver, tsv input, tsv options,
                                        bool since) {
   const tstemporal_instant *instant = require_temporal_instant(receiver);
@@ -261,7 +243,8 @@ static tsv temporal_instant_difference(tsv receiver, tsv input, tsv options,
   Instant *right = to_temporal_instant(input);
   DifferenceSettings settings = {0};
   Duration *result = NULL;
-  if (right && temporal_instant_difference_options(options, &settings)) {
+  if (right &&
+      temporal_difference_options(options, "Temporal.Instant", &settings)) {
     if (since) {
       temporal_rs_Instant_since_result difference =
           temporal_rs_Instant_since(left, right, settings);
@@ -297,21 +280,9 @@ INSTANT_NATIVE(round) {
   if (!instant)
     return TSV_EXCEPTION;
   I128Nanoseconds epoch = instant->epoch;
-  tsv input = tsllvm_rt_arg(args, count, 0);
-  const char *service = "Temporal.Instant.prototype.round";
   RoundingOptions options = {0};
-  tsv unit = input;
-  if (!is_str(input)) {
-    if (!is_object(input))
-      return type_error("Temporal.Instant.round requires a unit or options");
-    if (!temporal_rounding_increment(input, &options.increment) ||
-        !temporal_rounding_mode(input, service, RoundingMode_HalfExpand,
-                                &options.rounding_mode))
-      return TSV_EXCEPTION;
-    unit = intl_get_option(input, "smallestUnit");
-  }
-  if (!temporal_unit(unit, service, "smallestUnit", false, true,
-                     &options.smallest_unit))
+  if (!temporal_round_options(tsllvm_rt_arg(args, count, 0),
+                              "Temporal.Instant.prototype.round", &options))
     return TSV_EXCEPTION;
 
   Instant *native_instant = temporal_instant_native(epoch);
@@ -331,13 +302,7 @@ static tsv temporal_instant_string(tsv receiver, tsv options) {
   I128Nanoseconds epoch = instant->epoch;
   const char *service = "Temporal.Instant.prototype.toString";
   ToStringRoundingOptions format = {0};
-  if (options != TSV_UNDEFINED && !is_object(options))
-    return type_error("Temporal.Instant options must be an object");
-  if (!temporal_fractional_digits(options, service, &format.precision) ||
-      !temporal_rounding_mode(options, service, RoundingMode_Trunc,
-                              &format.rounding_mode) ||
-      !temporal_unit(intl_get_option(options, "smallestUnit"), service,
-                     "smallestUnit", false, false, &format.smallest_unit))
+  if (!temporal_string_options(options, service, &format))
     return TSV_EXCEPTION;
   tsv time_zone = intl_get_option(options, "timeZone");
   if (time_zone == TSV_EXCEPTION)

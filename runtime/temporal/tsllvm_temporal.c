@@ -3,6 +3,7 @@
 #include "tsllvm_temporal_options.c"
 #include "tsllvm_temporal_duration.c"
 #include "tsllvm_temporal_instant.c"
+#include "tsllvm_temporal_plain_time.c"
 // clang-format on
 
 static tsv temporal_namespace(void) {
@@ -12,6 +13,12 @@ static tsv temporal_namespace(void) {
   tsobject *object = as_object(value);
   define(object, well_known_toStringTag(), from_str(ascii("Temporal")),
          CONFIGURABLE);
+  if (RT_LINKED(TSLLVM_LINK_TEMPORAL_PLAIN_TIME)) {
+    init_temporal_plain_time();
+    define(object, ascii("PlainTime"),
+           REALM_STATE(temporal_plain_time_constructor),
+           WRITABLE | CONFIGURABLE);
+  }
   init_temporal_duration();
   define(object, ascii("Duration"), REALM_STATE(temporal_duration_constructor),
          WRITABLE | CONFIGURABLE);

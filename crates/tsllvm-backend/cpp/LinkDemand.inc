@@ -82,7 +82,7 @@ static std::optional<bool> decimalParserDemand(mlir::Operation *op) {
 struct TemporalLinkDemand {
   bool required = false;
   bool named = false;
-  bool instant = false;
+  unsigned types = 0;
 };
 
 static bool isNonRealmTest262HostMethod(tsllvm::dyn::ObjectGetOp get) {
@@ -134,18 +134,28 @@ static bool observesObjectReflection(mlir::Value object) {
   });
 }
 
-static bool observesTemporalInstant(mlir::Value value) {
+static unsigned observeTemporalTypes(mlir::Value value) {
   using namespace mlir;
   using namespace tsllvm::dyn;
-  return lookupValueHasUse(value, [](OpOperand &use) {
+  unsigned types = 0;
+  bool escapes = lookupValueHasUse(value, [&](OpOperand &use) {
     auto get = dyn_cast<ObjectGetOp>(use.getOwner());
     if (!get || use.getOperandNumber() != 0)
       return true;
     auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
-    // Duration is an own data property. Any other lookup could reach an
-    // inherited accessor with the namespace as its receiver.
-    return !key || key.getValue() != "Duration";
+    if (!key)
+      return true;
+    // The installed constructors are own data properties. Other lookups
+    // could reach an inherited accessor with the namespace as its receiver.
+    unsigned type = llvm::StringSwitch<unsigned>(key.getValue())
+                        .Case("Duration", TSLLVM_LINK_TEMPORAL)
+                        .Case("Instant", TSLLVM_LINK_TEMPORAL_INSTANT)
+                        .Case("PlainTime", TSLLVM_LINK_TEMPORAL_PLAIN_TIME)
+                        .Default(0);
+    types |= type;
+    return type == 0;
   });
+  return escapes ? TSLLVM_LINK_TEMPORAL_TYPES : types;
 }
 
 static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
@@ -157,7 +167,7 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
   bool receiverEscapes = false;
   bool observesReceiverProperties = false;
   bool named = false;
-  bool instant = false;
+  unsigned types = 0;
   auto observeKey = [&](Value receiver, Value value) {
     auto key = unwrapLookupKey(value).getDefiningOp<StringOp>();
     auto name = key ? key.getValue() : llvm::StringRef{};
@@ -208,7 +218,8 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
       }
     }
     if (name == "Temporal")
-      instant |= !lookup || observesTemporalInstant(lookup);
+      types |=
+          lookup ? observeTemporalTypes(lookup) : TSLLVM_LINK_TEMPORAL_TYPES;
     named |= name == "Temporal";
     observesReceiverProperties |=
         (name == "Object" && (!lookup || observesObjectReflection(lookup))) ||
@@ -233,7 +244,8 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
   const bool indirect = opaque ||
                         (receiverEscapes && observesReceiverProperties) ||
                         bindings[TSLLVM_REALM_Temporal] != 0;
-  return {named || indirect, named, instant || indirect};
+  return {named || indirect, named,
+          indirect ? TSLLVM_LINK_TEMPORAL_TYPES : types};
 }
 
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {
