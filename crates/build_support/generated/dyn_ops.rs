@@ -100,6 +100,8 @@ define_dyn_ops! {
     Global => "dyn.global",
     GlobalRef => "dyn.global_ref",
     HeapPoll => "dyn.heap.poll",
+    HeapRootsPop => "dyn.heap.roots_pop",
+    HeapRootsPush => "dyn.heap.roots_push",
     Hole => "dyn.hole",
     HomeBase => "dyn.home.base",
     HomeGet => "dyn.home.get",
