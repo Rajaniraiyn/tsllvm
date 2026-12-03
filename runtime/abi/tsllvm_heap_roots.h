@@ -1,6 +1,7 @@
 #ifndef TSLLVM_HEAP_ROOTS_H
 #define TSLLVM_HEAP_ROOTS_H
 
+#include "../core/tsllvm_cold_path.h"
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -41,5 +42,19 @@ typedef void (*tsheap_root_visitor)(void *owner, void *context);
 // The callback receives allocation bases. It may visit the same owner more
 // than once, and must leave the JS heap intact. Reclamation requires success.
 bool tsllvm_rt_visit_heap_roots(tsheap_root_visitor visit, void *context);
+
+typedef struct tsheap_index tsheap_index;
+
+#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
+#define TSLLVM_NATIVE_STACK_ROOTS 1
+
+__attribute__((visibility("hidden"))) void
+heap_visit_native_word(const tsheap_index *index, uint64_t word,
+                       tsheap_root_visitor visit, void *context);
+
+__attribute__((visibility("hidden"))) RT_COLD bool
+heap_visit_native_roots(const tsheap_index *index, tsheap_root_visitor visit,
+                        void *context);
+#endif
 
 #endif
