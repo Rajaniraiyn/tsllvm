@@ -60,3 +60,45 @@ static void drain_jobs(tsjobs *queue) {
   while ((job = take_job(queue)))
     run_job(job);
 }
+
+// The dispatcher owns each request from submission until it harvests the
+// provider's terminal record. The provider may only publish native results.
+typedef struct tshost_request tshost_request;
+struct tshost_request {
+  tsjob completion;
+  tshost_request *pending_next, **pending_link;
+  const tsv *retained;
+  size_t retained_count;
+};
+
+static tshost_request *host_pending_requests;
+static uint64_t host_request_refs;
+
+static void host_track_request(tshost_request *request, const tsv *retained,
+                               size_t retained_count) {
+  request->completion.realm = capture_realm();
+  request->retained = retained;
+  request->retained_count = retained_count;
+  request->pending_next = host_pending_requests;
+  request->pending_link = &host_pending_requests;
+  if (host_pending_requests)
+    host_pending_requests->pending_link = &request->pending_next;
+  host_pending_requests = request;
+  ++host_request_refs;
+}
+
+static void host_deliver_request(tsjob *completion) {
+  tshost_request *request = (tshost_request *)completion;
+  *request->pending_link = request->pending_next;
+  if (request->pending_next)
+    request->pending_next->pending_link = request->pending_link;
+  --host_request_refs;
+
+  // Delivery can resubmit the same storage or free it. Keep its managed
+  // payloads visible during delivery, independently of the pending list.
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, request->retained, request->retained_count,
+                            HEAP_ROOT_BOXED);
+  run_job(completion);
+  tsllvm_rt_heap_pop_roots(&roots);
+}

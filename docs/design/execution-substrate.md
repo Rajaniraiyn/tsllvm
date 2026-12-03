@@ -222,9 +222,11 @@ other synchronous utility entries do not activate the loop.
 Expose a small C boundary for submission, deadline-or-wakeup wait, ingress drain and cancellation acknowledgement. The portable record carries operation identity and generation, result or error, and an owned resource or buffer association. No adapter invokes JS on a kernel or pool thread. The isolate stamps admission order during harvest. Global arrival order across unrelated requests is an input. Same-resource dependency and ordering required by the JS API belong in that adapter and survive batched syscalls. Never use wall-clock sorting to infer causality. Backpressure can pause submissions or stream demand. It cannot discard a Promise job or alter which JS callback ran.
 
 - **Linux.** Prefer direct `io_uring` where available, with batched submissions and CQ harvests. Pollable descriptors can use `epoll` and nonblocking operations where ring operations are unavailable or a sandbox disables the ring. Use a bounded, lazy worker pool for non-pollable operations such as unsupported file/DNS calls, with an eventfd wakeup to publish completions. Check ring capabilities, drain under pressure, and account for buffer lifetimes and partial results. The cancel request's completion does not retire the original request's owned state. The original terminal completion can race cancellation or include more results on multishot operations. [liburing io_uring_enter(2)](https://github.com/axboe/liburing/blob/80272cbeb42bcd0b39a75685a50b0009b77cd380/man/io_uring_enter.2), [io_uring_prep_cancel(3):91–120](https://github.com/axboe/liburing/blob/80272cbeb42bcd0b39a75685a50b0009b77cd380/man/io_uring_prep_cancel.3#L91-L120)
-  The initial filesystem provider submits blocking one-syscall operations to
-  the bounded worker pool. An eventfd wakes the isolate, which takes a single
-  completion batch before its immediate fence and checkpoints each delivery.
+  The filesystem provider submits blocking operations to the bounded worker
+  pool. Linux waits on its eventfd through epoll, and Darwin uses a kqueue
+  user event. The isolate takes a single completion batch before its
+  immediate fence and checkpoints each delivery. The dispatcher owns the
+  pending requests, their managed roots and their liveness until admission.
   Requests own their native path bytes, and no worker inspects the JS heap.
   The operation table for access, unlink and rename supplies path validation
   metadata, the native call and the errno translation for both synchronous

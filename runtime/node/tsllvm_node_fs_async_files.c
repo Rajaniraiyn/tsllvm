@@ -297,7 +297,7 @@ static tsv submit_fs_file(const tsv *args, uint64_t count, bool write,
   init_promise();
   tspromise *promise = new_promise(promise_prototype);
   tsfs_file *file = xrealloc(NULL, sizeof *file);
-  *file = (tsfs_file){.worker = {.completion.run = complete_fs_file,
+  *file = (tsfs_file){.worker = {.host.completion.run = complete_fs_file,
                                  .execute = execute_fs_file},
                       .fd = -1,
                       .mode = 0666,

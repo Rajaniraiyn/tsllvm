@@ -47,7 +47,7 @@ static tsv submit_fs_operation(tsfs_path_op op, const tsv *args,
 
   tsfs_operation *request = xrealloc(NULL, sizeof *request);
   *request = (tsfs_operation){
-      .worker = {.completion.run = complete_fs_operation,
+      .worker = {.host.completion.run = complete_fs_operation,
                  .execute = execute_fs_operation},
       .promise = boxed_object(promise),
       .args = native,
@@ -56,8 +56,7 @@ static tsv submit_fs_operation(tsfs_path_op op, const tsv *args,
   int submission_error = host_submit(&request->worker, &request->promise, 1);
   if (submission_error) {
     request->error = submission_error;
-    request->worker.completion.realm = active_realm;
-    complete_fs_operation(&request->worker.completion);
+    complete_fs_operation(&request->worker.host.completion);
   }
   return boxed_object(promise);
 }
