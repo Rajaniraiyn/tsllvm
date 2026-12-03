@@ -58,4 +58,4 @@ static tsv string_create_html(tsv self, tsv receiver, tsv argument,
     return string_create_html(self, receiver, tsllvm_rt_arg(args, count, 0),   \
                               tag, attr);                                      \
   }
-#include "abi/tsllvm_string_html.def"
+#include "../abi/tsllvm_string_html.def"

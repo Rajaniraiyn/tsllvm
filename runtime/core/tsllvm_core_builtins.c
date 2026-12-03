@@ -161,8 +161,8 @@ static tsv number_value(tsv self, tsv receiver, const tsv *args, uint64_t n,
   return is_num(value) ? value : builtin_receiver_error(self, "Number");
 }
 
-#include "tsllvm_bigint_builtins.c"
-#include "tsllvm_number_builtins.inc"
+#include "../numbers/tsllvm_bigint_builtins.c"
+#include "../numbers/tsllvm_number_builtins.c"
 
 static tsv number_string(tsv self, tsv receiver, const tsv *args, uint64_t n,
                          NATIVE_NEW_TARGET) {
@@ -217,18 +217,18 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 #undef NUMBER_TEST
 
 // clang-format off
-#include "tsllvm_object_builtins.inc"
-#include "tsllvm_object_legacy_accessors.c"
+#include "../objects/tsllvm_object_builtins.c"
+#include "../objects/tsllvm_object_legacy_accessors.c"
 #ifndef TSLLVM_CONSOLE_COMPILER
-#include "tsllvm_template.c"
+#include "../strings/tsllvm_template.c"
 #endif
-#include "tsllvm_string_builtins.inc"
-#include "tsllvm_symbol_builtins.inc"
+#include "../strings/tsllvm_string_builtins.c"
+#include "tsllvm_symbol_builtins.c"
 
-#include "tsllvm_function_builtins.inc"
-#include "tsllvm_proxy.c"
+#include "tsllvm_function_builtins.c"
+#include "../objects/tsllvm_proxy.c"
 #ifndef TSLLVM_CONSOLE_COMPILER
-#include "tsllvm_reflect.inc"
+#include "../objects/tsllvm_reflect.c"
 #endif
 // clang-format on
 
@@ -236,16 +236,16 @@ NUMBER_TEST(safe_integer, fabs(x) <= 9007199254740991.0 && trunc(x) == x)
 static const tsv builtin_ProxyPrototype = 0;
 
 // clang-format off
-#include "tsllvm_regexp_protocol.inc"
-#include "tsllvm_regexp_escape.c"
+#include "../regexp/tsllvm_regexp_protocol.c"
+#include "../regexp/tsllvm_regexp_escape.c"
 
-#include "tsllvm_collections.c"
+#include "../objects/tsllvm_collections.c"
 #include "tsllvm_date.c"
 #include "tsllvm_disposable_stack.c"
 
-#include "tsllvm_intrinsic_array_results.inc"
+#include "tsllvm_intrinsic_array_results.c"
 
-#include "tsllvm_dynamic_code.inc"
+#include "tsllvm_dynamic_code.c"
 // clang-format on
 
 // Each realm materializes these constructors once. Share the setup code across
@@ -274,14 +274,14 @@ static tsv builtin_constructor(tscode call, tscode construct, const char *name,
 static void init_iterator_helpers(void);
 #endif
 
-#include "tsllvm_binary_intrinsics.inc"
+#include "../binary/tsllvm_binary_intrinsics.c"
 
 RT_INLINE bool constructor_available(enum intrinsic_id id) {
   switch (id) {
 #define REALM_FAMILY(name, family)                                             \
   case INTR_##name:                                                            \
     return RT_LINKED(TSLLVM_LINK_##family);
-#include "abi/tsllvm_realm_bindings.def"
+#include "../abi/tsllvm_realm_bindings.def"
   default:
     return true;
   }
@@ -351,7 +351,7 @@ static void init_core_intrinsics(void) {
 #define WELL_KNOWN(name)                                                       \
   define(as_object(builtin_Symbol), ascii(#name),                              \
          from_key(well_known_##name()), 0);
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
 #ifndef TSLLVM_CONSOLE_COMPILER
   if (RT_LINKED(TSLLVM_LINK_OBJECTS))
     init_iterator_helpers();

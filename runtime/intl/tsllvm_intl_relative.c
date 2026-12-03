@@ -1,5 +1,5 @@
 // Included by tsllvm_rt.c.
-#include "icu/tsllvm_icu_relative.h"
+#include "../icu/tsllvm_icu_relative.h"
 
 typedef uint16_t *(*intl_relative_format_fn)(double, int32_t, int32_t,
                                              int32_t *);

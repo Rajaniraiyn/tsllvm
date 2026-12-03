@@ -1,9 +1,9 @@
 #ifndef TSLLVM_CONSOLE_COMPILER
-#include "abi/tsllvm_realm_bindings.h"
+#include "../abi/tsllvm_realm_bindings.h"
 
 RT_HIDDEN uint8_t tsllvm_rt_realm_roots[TSLLVM_REALM_BINDING_COUNT] = {
 #define REALM_BINDING(name) [TSLLVM_REALM_##name] = 1,
-#include "abi/tsllvm_realm_bindings.def"
+#include "../abi/tsllvm_realm_bindings.def"
 };
 
 static bool realm_keeps(enum tsllvm_realm_binding binding) {
@@ -21,12 +21,12 @@ static tsintrinsic primary_intrinsics[INTRINSIC_COUNT];
 
 static tsintrinsic *realm_intrinsics(void) {
   return current_realm() == &primary_realm ? primary_intrinsics
-                                       : active_realm->state_intrinsics;
+                                           : active_realm->state_intrinsics;
 }
 
 #define intrinsics (realm_intrinsics())
 
-#include "tsllvm_eval.inc"
+#include "tsllvm_eval.c"
 
 STATIC_STR(console_key, "console")
 
@@ -54,8 +54,7 @@ static tsv forward_console(unsigned dependency, const tsv *args, uint64_t n,
       type_error("Function.prototype.apply was called on a non-function");
     return TSV_EXCEPTION;
   }
-  tsv result =
-      enter_callable(method, realm_console, args, n, TSV_UNDEFINED);
+  tsv result = enter_callable(method, realm_console, args, n, TSV_UNDEFINED);
   return result == TSV_EXCEPTION ? result : TSV_UNDEFINED;
 }
 
@@ -134,7 +133,7 @@ static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
 // receiver-aware JavaScript calling convention.
 #define BUILTIN_ENTRY(id, symbol, call)                                        \
   tsv symbol(const tsv *args, uint64_t count) { return call; }
-#include "abi/tsllvm_intrinsic_entries.def"
+#include "../abi/tsllvm_intrinsic_entries.def"
 
 #define MATH_METHOD(name, arity, policy, entry, llvm)                          \
   static tsv math_##name##_call(tsv self, tsv receiver, const tsv *args,       \
@@ -143,7 +142,7 @@ static tsv native_console_call(tsv self, tsv receiver, const tsv *args,
     (void)receiver;                                                            \
     return tsllvm_rt_math_##name(args, count);                                 \
   }
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
 
 static void install_math(tsv global) {
   tsv math = realm_keeps(TSLLVM_REALM_Math)
@@ -165,7 +164,7 @@ static void install_math(tsv global) {
 #define NUMBER_GLOBAL(name, entry)                                             \
   if (realm_keeps(TSLLVM_REALM_##name))                                        \
     install_builtin_method(global, #name, entry, 1);
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
   if (!math)
     return;
   define(as_object(math), well_known_toStringTag(), from_str(ascii("Math")),
@@ -183,7 +182,7 @@ static tsv materialize_console(void) {
   } methods[] = {
 #define CONSOLE(js_name, method, args, effects, specialization)                \
   {INTR_##js_name, TS_CONSOLE_##method, #js_name},
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
   };
 
   // Node's console has an intermediate prototype.
@@ -241,10 +240,10 @@ tsv tsllvm_rt_realm_global(void) {
     watch_property(as_object(global), ascii(#name),                            \
                    &intrinsics[INTR_##name].slot);                             \
   }
-#define REALM_ACCESSOR(name, get, set, family, attrs, suffix)                 \
+#define REALM_ACCESSOR(name, get, set, family, attrs, suffix)                  \
   if (RT_LINKED(TSLLVM_LINK_##family) && realm_keeps(TSLLVM_REALM_##name))     \
-    builtin_accessor_with_attrs(global, ascii(#name),                        \
-                                native(get, "get" suffix, 0),                \
+    builtin_accessor_with_attrs(global, ascii(#name),                          \
+                                native(get, "get" suffix, 0),                  \
                                 native(set, "set" suffix, 1), attrs);
 #define REALM_CONSTANT(name, entry) REALM_VALUE(name, entry, 0)
 #define OPTIONAL_REALM_VALUE(name, entry)                                      \
@@ -253,7 +252,7 @@ tsv tsllvm_rt_realm_global(void) {
 #define ERROR_CONSTRUCTOR(name, kind)                                          \
   REALM_VALUE(name, error_constructor(kind), WRITABLE | CONFIGURABLE)
 #define REALM_VALUE(name, entry, flags)                                        \
-  if (realm_keeps(TSLLVM_REALM_##name))                                          \
+  if (realm_keeps(TSLLVM_REALM_##name))                                        \
     define(as_object(global), ascii(#name), entry, flags);
 #define GLOBAL_METHOD(owner, name, arity, handler, effects)                    \
   if (holder_##owner && realm_keeps(TSLLVM_REALM_##owner)) {                   \
@@ -265,7 +264,7 @@ tsv tsllvm_rt_realm_global(void) {
            WRITABLE | CONFIGURABLE);                                           \
     watch_property(as_object(holder_##owner), key, &entry->slot);              \
   }
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
     install_math(global);
     realm_console = console;
     realm_global = global;

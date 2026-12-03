@@ -447,6 +447,6 @@ static void init_iterator_helpers(void) {
 #define SYMBOL_METHOD(owner, name, arity, handler, effects, flags)             \
   define(as_object(builtin_##owner), well_known_##name(),                      \
          native(handler, "[Symbol." #name "]", arity), flags);
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
 #undef ITERATOR_HELPERS
 }

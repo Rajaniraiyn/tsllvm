@@ -549,7 +549,7 @@ static void subscribe_await(tsv value, tsdelivery_kind kind, tsdelivery deliver,
   static tsv make_##name(tsv prototype) {                                      \
     return builtin_constructor(call, construct, #name, arity, prototype);      \
   }
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
 
 static void init_promise(void) {
   if (promise_constructor)
@@ -563,7 +563,7 @@ static void init_promise(void) {
   install_builtin_method(owner, #name, entry, arity);
 #define PROMISE_SYMBOL_GETTER(owner, name, entry)                              \
   builtin_getter(owner, well_known_##name(), entry, "get [Symbol." #name "]");
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
   watch_property(as_object(promise_prototype), key_constructor(),
                  &promise_constructor_cell);
   watch_property(as_object(promise_prototype), key_then(), &promise_then_cell);

@@ -1,4 +1,4 @@
-// Included by tsllvm_string_builtins.inc after the generic receiver coercion.
+// Included by tsllvm_string_builtins.c after the generic receiver coercion.
 #ifndef TSLLVM_CONSOLE_COMPILER
 #if defined(TSLLVM_PRECOMPILED_RUNTIME)
 #include "tsllvm_normalize.h"

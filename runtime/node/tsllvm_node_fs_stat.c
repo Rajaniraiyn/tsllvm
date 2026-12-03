@@ -29,7 +29,7 @@ typedef struct {
   struct timespec time[FS_DATE_COUNT];
 } tsnode_stat;
 
-#include "tsllvm_node_fs_stat_target.inc"
+#include "tsllvm_node_fs_stat_target.c"
 
 static tsv node_stat_proto[2];
 static tsstr *node_stat_dates[FS_DATE_COUNT];

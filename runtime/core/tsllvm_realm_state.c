@@ -21,7 +21,7 @@ struct tswatchpoint {
 #define WELL_KNOWN(name)
 enum {
 #define ERROR_CONSTRUCTOR(name, kind) kind,
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
   ERROR_COUNT
 };
 

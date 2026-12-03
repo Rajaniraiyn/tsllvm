@@ -1,4 +1,4 @@
-// Included by tsllvm_core_builtins.inc.
+// Included by tsllvm_core_builtins.c.
 
 static tsstr *string_receiver(tsv self, tsv receiver) {
   if (nullish(receiver)) {
@@ -12,7 +12,7 @@ static tsstr *string_receiver(tsv self, tsv receiver) {
 
 #include "tsllvm_string_html.c"
 
-#include "tsllvm_string_normalize.inc"
+#include "tsllvm_string_normalize.c"
 
 static uint32_t clamp_index(double index, uint32_t length) {
   return (uint32_t)fmin(fmax(index, 0), length);
@@ -293,7 +293,7 @@ typedef struct {
   uint32_t first, last;
 } case_range;
 
-#include "generated/tsllvm_unicode_case.inc"
+#include "../generated/tsllvm_unicode_case.inc"
 
 static bool in_case_ranges(uint32_t value, const case_range *ranges, size_t n) {
   size_t left = 0, right = n;
@@ -354,9 +354,10 @@ static void emit_utf16_point(uint16_t *units, uint64_t *length,
 }
 
 #ifndef TSLLVM_CONSOLE_COMPILER
-#include "tsllvm_string_from_units.inc"
+#include "tsllvm_string_from_units.c"
 #include "tsllvm_string_raw.c"
 #include "tsllvm_uri.c"
+
 #include "tsllvm_annex_escape.c"
 #endif
 

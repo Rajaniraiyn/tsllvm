@@ -1,5 +1,5 @@
 // Included by tsllvm_rt.c.
-#include "icu/tsllvm_icu_segmenter.h"
+#include "../icu/tsllvm_icu_segmenter.h"
 
 typedef int32_t (*intl_segment_find_fn)(int32_t, const uint16_t *, int32_t,
                                         int32_t, int32_t *);

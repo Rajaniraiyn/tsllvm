@@ -58,7 +58,7 @@ static bool ffi_load_callbacks(void) {
   ffi_callbacks.types[kind] = dlsym(handle, "ffi_type_" #ffi_name);
 #define FFI_SCALAR(js, constant, code, name, type, ffi_name, box, ...)         \
   LOAD_TYPE(code, ffi_name)
-#include "abi/tsllvm_ffi_types.def"
+#include "../abi/tsllvm_ffi_types.def"
   LOAD_TYPE('p', pointer)
   LOAD_TYPE('v', void)
 #undef LOAD_TYPE
@@ -83,7 +83,7 @@ static char ffi_callback_kind(tsv value, const char *label) {
 #define FFI_TYPE(name, constant, kind) {name, kind},
 #define FFI_ALIAS(name, kind) {name, kind},
 #define FFI_SCALAR(name, constant, kind, ...) FFI_TYPE(name, constant, kind)
-#include "abi/tsllvm_ffi_types.def"
+#include "../abi/tsllvm_ffi_types.def"
   };
   for (size_t i = 0; i < sizeof types / sizeof *types; ++i) {
     if (strcmp(name, types[i].name) == 0) {
@@ -106,7 +106,7 @@ static tsv ffi_callback_argument(char kind, const void *value) {
 #define FFI_SCALAR(js, constant, code, name, ...)                              \
   case code:                                                                   \
     return ffi_read_##name(value);
-#include "abi/tsllvm_ffi_types.def"
+#include "../abi/tsllvm_ffi_types.def"
   case 'p':
     return big_from_u64((uintptr_t)*(void *const *)value);
   default:
@@ -151,7 +151,7 @@ static bool ffi_callback_result(char kind, tsv value, void *result) {
                    b, description)                                             \
   case code:                                                                   \
     FFI_RETURN_##category(type, a, b)
-#include "abi/tsllvm_ffi_types.def"
+#include "../abi/tsllvm_ffi_types.def"
 #undef FFI_RETURN_Float
 #undef FFI_RETURN_Wide
 #undef FFI_RETURN_Integer

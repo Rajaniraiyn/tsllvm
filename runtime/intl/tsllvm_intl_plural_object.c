@@ -1,5 +1,5 @@
 // Included after the common PluralRules runtime configuration.
-#include "icu/tsllvm_icu_plural.h"
+#include "../icu/tsllvm_icu_plural.h"
 
 typedef int32_t (*intl_plural_categories_fn)(const char *, int32_t);
 

@@ -1,5 +1,5 @@
 // Included by tsllvm_rt.c after the Date runtime.
-#include "icu/tsllvm_icu_timezone.h"
+#include "../icu/tsllvm_icu_timezone.h"
 
 typedef int32_t (*intl_date_prepare_fn)(void);
 typedef uint16_t *(*intl_date_format_fn)(double, int32_t *);

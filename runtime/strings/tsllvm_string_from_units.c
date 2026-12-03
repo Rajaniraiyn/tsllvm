@@ -1,4 +1,4 @@
-// Included by tsllvm_string_builtins.inc.
+// Included by tsllvm_string_builtins.c.
 
 static tsv invalid_code_point(double number) {
   static const char prefix[] = "Invalid code point ";

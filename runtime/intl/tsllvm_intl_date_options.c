@@ -1,7 +1,7 @@
 // Included after the shared locale, Date, and numeric option conversions.
-#include "icu/tsllvm_icu_date_locale.h"
-#include "icu/tsllvm_icu_date_parts.h"
-#include "icu/tsllvm_icu_date_range.h"
+#include "../icu/tsllvm_icu_date_locale.h"
+#include "../icu/tsllvm_icu_date_parts.h"
+#include "../icu/tsllvm_icu_date_range.h"
 
 typedef char *(*intl_date_locale_config)(const char *const *, size_t,
                                          const char *, const char *, int32_t *,

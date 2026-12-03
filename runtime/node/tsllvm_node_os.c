@@ -188,7 +188,7 @@ NODE_OS_NATIVE(availableParallelism) {
   return from_d(cpus > 0 ? cpus : 1);
 }
 
-#include "tsllvm_node_os_memory.inc"
+#include "tsllvm_node_os_memory.c"
 
 NODE_OS_NATIVE(freemem) { return from_d((double)node_os_memory(true)); }
 NODE_OS_NATIVE(totalmem) { return from_d((double)node_os_memory(false)); }

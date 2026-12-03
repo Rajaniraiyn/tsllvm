@@ -1,5 +1,5 @@
-// Included by tsllvm_regexp_protocol.inc after pattern coercion.
-#include "regexp/tsllvm_regexp_native.h"
+// Included by tsllvm_regexp_protocol.c after pattern coercion.
+#include "tsllvm_regexp_native.h"
 
 #if TSLLVM_REGEXP_NATIVE_SUPPORTED && defined(TSLLVM_PRECOMPILED_RUNTIME)
 #pragma weak tsllvm_regexp_compile_linked
@@ -16,7 +16,7 @@ static tsv rx_compile(tsstr *pattern, uint8_t flags, tsv prototype) {
   static const uintptr_t helpers[] = {
 #define REGEXP_STEP(name) (uintptr_t)tsllvm_rt_regexp_##name,
 #define REGEXP_CHARACTER REGEXP_STEP
-#include "abi/tsllvm_regexp_helpers.def"
+#include "../abi/tsllvm_regexp_helpers.def"
   };
   tsllvm_regexp_jit_result result = {0};
   int status =

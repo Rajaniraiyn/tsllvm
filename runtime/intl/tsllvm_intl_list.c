@@ -1,5 +1,5 @@
 // Included by tsllvm_rt.c after the synchronous iterator runtime.
-#include "icu/tsllvm_icu_list.h"
+#include "../icu/tsllvm_icu_list.h"
 
 typedef uint16_t *(*intl_list_format_fn)(const tsllvm_intl_list_item *, int32_t,
                                          int32_t, int32_t *);

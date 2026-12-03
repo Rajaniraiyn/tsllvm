@@ -1,5 +1,5 @@
 // Included after the shared Locale configuration and queries.
-#include "icu/tsllvm_icu_locale_info.h"
+#include "../icu/tsllvm_icu_locale_info.h"
 
 typedef int32_t (*intl_locale_values_fn)(const uint16_t *, uint32_t, int32_t,
                                          char ***);

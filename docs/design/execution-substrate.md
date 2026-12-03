@@ -22,9 +22,9 @@ queue under their mutex. The owner detaches completed batches and admits
 each entry at the existing checkpoint. Timer and immediate state remains
 in the host adapter. Sharing a ready store is an optional storage
 optimization, subject to measured cost and the existing batch rules.
-[Dispatcher](../../runtime/tsllvm_dispatch.c),
-[Host scheduler](../../runtime/tsllvm_async_host.c),
-[Timers](../../runtime/tsllvm_timers.c)
+[Dispatcher](../../runtime/core/tsllvm_dispatch.c),
+[Host scheduler](../../runtime/async/tsllvm_async_host.c),
+[Timers](../../runtime/async/tsllvm_timers.c)
 
 Pending rejection reports use an ordered queue with a direct cancellation
 handle on the Promise. At the rejection checkpoint the dispatcher switches

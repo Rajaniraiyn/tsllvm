@@ -31,7 +31,7 @@ typedef struct {
 
 static tsv materialize_native(tsnative_method *method);
 
-#include "tsllvm_shape_table.inc"
+#include "tsllvm_shape_table.c"
 
 static void init_intrinsics(void);
 static void init_core_intrinsics(void);
@@ -273,7 +273,7 @@ static void use_dictionary(tsobject *obj) {
   obj->header.shape_id = DICTIONARY_SHAPE;
 }
 
-#include "tsllvm_watchpoints.inc"
+#include "tsllvm_watchpoints.c"
 
 static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
   tsproperties *p = &obj->properties;
@@ -310,7 +310,7 @@ static void define(tsobject *obj, tsstr *key, uint64_t value, uint8_t flags) {
   invalidate_property(obj, key);
 }
 
-#include "tsllvm_array_elements.h"
+#include "../arrays/tsllvm_array_elements.c"
 
 static tsv get_own(tsobject *obj, uint64_t i, tsv receiver) {
   if (i == LENGTH_SLOT)
@@ -365,7 +365,7 @@ static bool may_have_property(tsv receiver, tsstr *key) {
          (RT_LINKED(TSLLVM_LINK_PROXY) && exotic != TSV_UNDEFINED);
 }
 
-#include "tsllvm_property_plan.h"
+#include "tsllvm_property_plan.c"
 
 static tsv get_property_impl(tsv base, tsstr *key, tsv receiver,
                              uint64_t *cache, bool skip_missing,
@@ -796,7 +796,7 @@ static void init_intrinsics(void) {
 #define WELL_KNOWN(name)
 static const char *const error_names[ERROR_COUNT] = {
 #define ERROR_CONSTRUCTOR(name, kind) [kind] = #name,
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
 };
 #undef WELL_KNOWN
 #undef ALIAS
@@ -924,7 +924,7 @@ static tsv error_constructor(unsigned kind) {
 #define ERROR_STATIC_METHOD(name, factory)                                     \
   define(as_object(constructor), str_from_ascii(#name, sizeof(#name) - 1),     \
          factory(), WRITABLE | CONFIGURABLE);
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
       define(as_object(constructor), key_stack_trace_limit(), from_d(10),
              WRITABLE | ENUMERABLE | CONFIGURABLE);
     }
@@ -1130,7 +1130,7 @@ static RT_COLD tsv property_error(const tsstr *const *parts, size_t count) {
   property_error((const tsstr *[]){__VA_ARGS__},                               \
                  sizeof((const tsstr *[]){__VA_ARGS__}) / sizeof(tsstr *))
 
-#include "tsllvm_descriptors.h"
+#include "tsllvm_descriptors.c"
 
 tsv tsllvm_rt_object_get(tsv receiver, tsv key, uint64_t *cache) {
   if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
@@ -1339,8 +1339,8 @@ tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
   return assign_property(receiver, receiver, key, data, strict);
 }
 
-#include "tsllvm_dense_access.inc"
-#include "tsllvm_literal_access.inc"
+#include "tsllvm_dense_access.c"
+#include "tsllvm_literal_access.c"
 
 static tsv delete_property_impl(tsv receiver, tsstr *property, bool strict) {
   bool fixed =
@@ -1613,7 +1613,7 @@ static bool enumerable_string_keys(tsv value, tskeylist *list) {
   return true;
 }
 
-#include "tsllvm_binding.c"
+#include "../core/tsllvm_binding.c"
 
 typedef struct {
   tsv receiver;

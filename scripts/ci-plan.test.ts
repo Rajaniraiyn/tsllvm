@@ -95,7 +95,7 @@ test("selects focused RegExp execution only for relevant changes", () => {
     "crates/tsllvm-frontend/src/codegen/regexp/mlir.rs",
     "crates/tsllvm-regexp/src/compile.rs",
     "crates/tsllvm-backend/cpp/RegExpJit.cpp",
-    "runtime/tsllvm_regexp_dynamic.c",
+    "runtime/regexp/tsllvm_regexp_dynamic.c",
     "runtime/regexp/tsllvm_regexp_native.c",
     "runtime/abi/tsllvm_regexp_helpers.def",
     "tests/e2e/regexp/regexp-computed.js",
@@ -111,6 +111,13 @@ test("selects focused RegExp execution only for relevant changes", () => {
 });
 
 test("selects the Atomics execution shard for Atomics changes", () => {
+  for (const path of [
+    "runtime/binary/tsllvm_atomics.c",
+    "runtime/async/tsllvm_atomics_async.c",
+    "tests/e2e/arrays/atomics-wait.js",
+  ]) {
+    assert.ok(planCI({ paths: [path] }).jobs.includes("test262-atomics"), path);
+  }
   const paths = ["tests/e2e/arrays/atomics-wait.js"];
   const { jobs } = planCI({ paths });
   assert.ok(jobs.includes("test262-atomics"));
@@ -122,7 +129,7 @@ test("selects the Atomics execution shard for Atomics changes", () => {
 
 test("runs the RSS bound on main and changes affecting heap workloads", () => {
   for (const path of [
-    "runtime/tsllvm_heap.c", "scripts/gc-check.ts",
+    "runtime/heap/tsllvm_heap.c", "scripts/gc-check.ts",
     "tests/e2e/heap/collection-storage.js", "crates/tsllvm-backend/cpp/ProgramHeapRoots.inc",
   ]) {
     const { jobs } = planCI({ paths: [path] });
@@ -137,7 +144,7 @@ test("runs the RSS bound on main and changes affecting heap workloads", () => {
 test("selects the static Intl provider for relevant stack changes", () => {
   for (const path of [
     "runtime/icu/tsllvm_icu_number.c", "runtime/icu/tsllvm_intl_lookup.c", "runtime/abi/tsllvm_intl_units.def",
-    "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
+    "runtime/intl/tsllvm_intl_locales.c", "scripts/intl-service-data.ts", "tests/intl/provider.c", "mise.lock",
     "crates/tsllvm-frontend/src/codegen/intl.rs", "crates/tsllvm-frontend/src/codegen/intl/number.rs",
     "crates/tsllvm-backend/cpp/lib/Conversion/IntlDateLowering.inc",
     "crates/tsllvm-backend/cpp/include/tsllvm/Dialect/Dyn/DynIntlNumberOps.td",

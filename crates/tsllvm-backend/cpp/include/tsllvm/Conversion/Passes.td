@@ -16,7 +16,7 @@ def SplitSuspensions : Pass<"tsllvm-split-suspensions", "::mlir::ModuleOp"> {
 def DynToLLVM : Pass<"tsllvm-lower-to-llvm", "::mlir::ModuleOp"> {
   let summary = "Lower dyn, func, cf and arith to the LLVM dialect";
   let description = [{
-    Boxed values become `i64` in the tagged encoding of runtime/tsllvm_rt.h.
+    Boxed values become `i64` in the tagged encoding of runtime/core/tsllvm_rt.h.
     Operators become calls into the runtime, which is linked as LLVM bitcode,
     so LTO inlines the fast paths.
   }];

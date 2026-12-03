@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "tsllvm_banned_libc.h"
+#include "../core/tsllvm_banned_libc.h"
 
 typedef struct {
   uint32_t point;
@@ -26,7 +26,7 @@ typedef struct {
   uint32_t point;
 } composition;
 
-#include "generated/tsllvm_normalization_data.inc"
+#include "../generated/tsllvm_normalization_data.inc"
 
 enum {
   norm_lead_base = 0x1100,

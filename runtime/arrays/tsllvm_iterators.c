@@ -425,7 +425,7 @@ static void init_iterator_intrinsics(void) {
          WRITABLE | CONFIGURABLE);                                             \
   define(as_object(holder), well_known_toStringTag(), from_str(ascii(tag)),    \
          CONFIGURABLE);
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
   watch_property(as_object(array_iterator_prototype), key_next(),
                  &array_iterator_next);
   watch_absent_property(array_iterator_prototype, key_return(),

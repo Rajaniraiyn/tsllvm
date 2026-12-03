@@ -192,7 +192,7 @@ static void put_inspect_function(console_line *line, tsfunction *fn,
     put_cstr(line, " }");
 }
 
-#include "tsllvm_inspect_object.h"
+#include "tsllvm_inspect_object.c"
 
 static void put_bigint(console_line *line, tsv value) {
   tsstr *text = bigint_string_flat(value, 10, true);
@@ -714,5 +714,5 @@ void tsllvm_rt_console_apply(int32_t method, const tsv *args, uint64_t count,
 }
 
 #else
-#include "tsllvm_console_compiler.inc"
+#include "tsllvm_console_compiler.c"
 #endif

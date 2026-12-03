@@ -1,4 +1,4 @@
-#include "tsllvm_node_os_network_target.inc"
+#include "tsllvm_node_os_network_target.c"
 
 static const void *node_os_address(const struct sockaddr *address, int family) {
   if (!address)

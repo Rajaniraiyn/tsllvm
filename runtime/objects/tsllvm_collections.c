@@ -1,6 +1,7 @@
 // Included by the intrinsic registry after the shared object and iterator APIs.
-#include "tsllvm_ordered_hash.h"
-#include "tsllvm_weak_kept.c"
+#include "tsllvm_ordered_hash.c"
+
+#include "../heap/tsllvm_weak_kept.c"
 
 typedef enum {
   COLLECTION_MAP,

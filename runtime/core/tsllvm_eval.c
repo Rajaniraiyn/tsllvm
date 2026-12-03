@@ -35,9 +35,9 @@ static tsv script_declare_lexical(const tsv *args, uint64_t count) {
   tsrealm *realm = current_realm();
   tsrealm_lexical *lexical = heap_alloc_layout(sizeof *lexical, HEAP_LEAF);
   *lexical = (tsrealm_lexical){.next = realm->lexicals,
-                              .name = as_str(args[0]),
-                              .value = TSV_HOLE,
-                              .constant = args[1] == TSV_TRUE};
+                               .name = as_str(args[0]),
+                               .value = TSV_HOLE,
+                               .constant = args[1] == TSV_TRUE};
   realm->lexicals = lexical;
   // A new binding can shadow a global property while leaving its value
   // available through globalThis. Invalidate any lookup depending on it.
@@ -65,9 +65,9 @@ static tsv script_delete_global(const tsv *args, uint64_t count) {
 static tsv lexical_value(tsrealm_lexical *binding) {
   if (binding->value != TSV_HOLE)
     return binding->value;
-  tsstr *message = str_concat(
-      ascii("Cannot access '"),
-      str_concat(binding->name, ascii("' before initialization")));
+  tsstr *message =
+      str_concat(ascii("Cannot access '"),
+                 str_concat(binding->name, ascii("' before initialization")));
   return throw_boxed_error(REFERENCE_ERROR, from_str(message));
 }
 

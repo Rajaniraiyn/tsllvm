@@ -175,7 +175,7 @@ static void init_async_generator(void) {
 #define METHOD(owner, name, arity, entry, effects)                             \
   install_builtin_method(async_generator_prototype, #name, async_##entry,      \
                          arity);
-#include "abi/tsllvm_intrinsics.def"
+#include "../abi/tsllvm_intrinsics.def"
 #undef GENERATOR_PROTOTYPE_METHODS
 }
 

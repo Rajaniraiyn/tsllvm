@@ -1,4 +1,4 @@
-// Included by tsllvm_core_builtins.inc after primitive boxing.
+// Included by tsllvm_core_builtins.c after primitive boxing.
 
 static tsv object_is(tsv self, tsv receiver, const tsv *args, uint64_t n,
                      NATIVE_NEW_TARGET) {
@@ -122,7 +122,8 @@ static tsv object_prevent_extensions(tsv self, tsv receiver, const tsv *args,
   (void)self;
   (void)receiver;
   tsv value = tsllvm_rt_arg(args, n, 0);
-  tsv result = is_object(value) ? prevent_extensions_impl(value, true) : TSV_TRUE;
+  tsv result =
+      is_object(value) ? prevent_extensions_impl(value, true) : TSV_TRUE;
   if (result == TSV_EXCEPTION)
     return result;
   if (result == TSV_FALSE) {
@@ -397,7 +398,8 @@ static tsv define_properties(tsv out, tsv properties) {
     tsv found = own_descriptor(properties, key, &flags, NULL);
     if (found == TSV_FALSE || (found == TSV_TRUE && !(flags & ENUMERABLE)))
       continue;
-    tsv descriptor = found == TSV_EXCEPTION ? found : get_property(properties, key);
+    tsv descriptor =
+        found == TSV_EXCEPTION ? found : get_property(properties, key);
     if (descriptor == TSV_EXCEPTION ||
         !read_descriptor(descriptor, &requests[used])) {
       out = TSV_EXCEPTION;

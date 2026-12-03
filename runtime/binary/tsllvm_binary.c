@@ -1,3 +1,8 @@
+RT_INLINE bool is_typed_array(tsobject *object) {
+  return RT_LINKED(TSLLVM_LINK_BINARY) &&
+         object->header.kind == TSV_HEAP_TYPED_ARRAY;
+}
+
 // Included after object and iterator dispatch. Backing storage owns bytes and
 // views retain its identity, so resizing and detaching affect every alias.
 static const struct {
@@ -5,7 +10,7 @@ static const struct {
   unsigned shift;
 } binary_elements[BIN_TYPE_COUNT] = {
 #define TYPED_ARRAY_INTRINSIC(name, kind, shift) [kind] = {#name, shift},
-#include "abi/tsllvm_typed_array_intrinsics.def"
+#include "../abi/tsllvm_typed_array_intrinsics.def"
 };
 
 RT_INLINE unsigned binary_element_size(tselement_type type) {
@@ -138,7 +143,7 @@ static bool typed_array_iterator_length(tsv value, uint64_t *length) {
   return true;
 }
 
-#include "tsllvm_binary_storage.inc"
+#include "tsllvm_binary_storage.c"
 
 static double read_half(uint16_t bits) {
   unsigned exponent = (bits >> 10) & 31, fraction = bits & 1023;
@@ -612,7 +617,7 @@ static tsv typed_array_construct(const tsv *args, uint64_t n, tsv new_target,
   BINARY_NATIVE(construct_##name) {                                            \
     return typed_array_construct(args, n, new_target, kind);                   \
   }
-#include "abi/tsllvm_typed_array_intrinsics.def"
+#include "../abi/tsllvm_typed_array_intrinsics.def"
 #undef REQUIRE_NEW
 
 static bool buffer_receiver(tsv receiver, bool shared, const char *method) {

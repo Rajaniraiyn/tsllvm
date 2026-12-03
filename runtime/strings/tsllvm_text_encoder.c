@@ -1,7 +1,7 @@
 // Node's UTF-8 TextEncoder. Its receiver brand is a private element, shared
 // by the encoding getter and both methods.
 #ifdef TSLLVM_SCALAR_TEXT
-#include "tsllvm_utf8_encode.inc"
+#include "tsllvm_utf8_encode.c"
 #else
 #include "tsllvm_simdutf.h"
 #endif

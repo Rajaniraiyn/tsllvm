@@ -251,7 +251,7 @@ BINARY_NATIVE(ta_with) {
   return result;
 }
 
-#include "tsllvm_typed_array_search.inc"
+#include "tsllvm_typed_array_search.c"
 
 typedef enum { TA_INCLUDES, TA_INDEX_OF, TA_LAST_INDEX_OF } tasearch;
 

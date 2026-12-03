@@ -1,4 +1,4 @@
-// Included by tsllvm_core_builtins.inc.
+// Included by tsllvm_core_builtins.c.
 
 static tsv number_radix_string(double value, unsigned radix) {
   static const char digits[] = "0123456789abcdefghijklmnopqrstuvwxyz";

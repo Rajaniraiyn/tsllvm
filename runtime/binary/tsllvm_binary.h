@@ -3,7 +3,7 @@
 
 typedef enum {
 #define TYPED_ARRAY_INTRINSIC(name, kind, shift) kind,
-#include "abi/tsllvm_typed_array_intrinsics.def"
+#include "../abi/tsllvm_typed_array_intrinsics.def"
   BIN_TYPE_COUNT
 } tselement_type;
 
@@ -27,10 +27,7 @@ typedef struct {
   tselement_type type;
 } tsview;
 
-RT_INLINE bool is_typed_array(tsobject *object) {
-  return RT_LINKED(TSLLVM_LINK_BINARY) &&
-         object->header.kind == TSV_HEAP_TYPED_ARRAY;
-}
+RT_INLINE bool is_typed_array(tsobject *object);
 
 static const char *typed_array_name(tsview *view);
 static bool binary_numeric_key(tsstr *key, double *index);

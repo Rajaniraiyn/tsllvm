@@ -1,5 +1,5 @@
 // Included after the shared exact mathematical-value conversion.
-#include "icu/tsllvm_icu_number_parts.h"
+#include "../icu/tsllvm_icu_number_parts.h"
 
 typedef int32_t (*intl_number_parts_fn)(const char *, double, const char *,
                                         int32_t,

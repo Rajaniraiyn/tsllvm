@@ -430,7 +430,7 @@ static void run_host_completions(int timeout) {
 
 #include "tsllvm_timers.c"
 
-#include "tsllvm_async_registry.inc"
+#include "tsllvm_async_registry.c"
 
 static void module_entry_delivery(void *target, bool rejected, tsv value) {
   (void)target;
