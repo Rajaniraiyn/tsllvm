@@ -71,8 +71,11 @@ static tsv number_parse_float(tsv self, tsv receiver, const tsv *args,
 
 // Every finite binary64 magnitude is an integer times a power of two. Multiply
 // by powers of five for negative exponents to get its exact decimal digits.
+enum { EXACT_DECIMAL_LIMBS = 90 };
+
 typedef struct {
-  char digits[800];
+  // Nine decimal digits for each base-1e9 limb exact_digits can produce.
+  char digits[EXACT_DECIMAL_LIMBS * 9];
   int count, point;
 } exact_decimal;
 
@@ -97,8 +100,8 @@ static void exact_digits(double value, exact_decimal *out) {
   }
 
   const uint32_t base = 1000000000;
-  uint32_t limbs[90] = {(uint32_t)(mantissa % base),
-                        (uint32_t)(mantissa / base)};
+  uint32_t limbs[EXACT_DECIMAL_LIMBS] = {(uint32_t)(mantissa % base),
+                                         (uint32_t)(mantissa / base)};
   int limbs_used = limbs[1] ? 2 : 1;
   unsigned multiplier = scale < 0 ? 5 : 2;
   for (int i = 0; i < abs(scale); i++) {
@@ -111,11 +114,27 @@ static void exact_digits(double value, exact_decimal *out) {
     if (carry)
       limbs[limbs_used++] = (uint32_t)carry;
   }
-  int count =
-      snprintf(out->digits, sizeof out->digits, "%u", limbs[--limbs_used]);
-  while (limbs_used)
-    count += snprintf(out->digits + count, sizeof out->digits - count, "%09u",
-                      limbs[--limbs_used]);
+  // The top limb prints without leading zeros and every lower limb prints
+  // exactly nine digits, so the output never exceeds nine digits per limb.
+  char *cursor = out->digits;
+  uint32_t top = limbs[--limbs_used];
+  char head[10];
+  int head_count = 0;
+  do {
+    head[head_count++] = (char)('0' + top % 10);
+    top /= 10;
+  } while (top);
+  while (head_count)
+    *cursor++ = head[--head_count];
+  while (limbs_used) {
+    uint32_t limb = limbs[--limbs_used];
+    for (int i = 8; i >= 0; i--) {
+      cursor[i] = (char)('0' + limb % 10);
+      limb /= 10;
+    }
+    cursor += 9;
+  }
+  int count = (int)(cursor - out->digits);
   out->count = count;
   out->point = count + (scale < 0 ? scale : 0);
 }
