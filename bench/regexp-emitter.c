@@ -1,9 +1,13 @@
 #define main unused_runtime_main
 #include "tsllvm_rt.c"
 #undef main
+#include "numbers/tsllvm_decimal.c"
 #include "numbers/tsllvm_fdlibm.c"
+#include "numbers/tsllvm_math.c"
+#include "numbers/tsllvm_shortest_decimal.c"
 #include "regexp/tsllvm_regexp_native.h"
 #include "strings/tsllvm_normalize.c"
+#include "strings/tsllvm_utf8.c"
 #include <dlfcn.h>
 #include <time.h>
 

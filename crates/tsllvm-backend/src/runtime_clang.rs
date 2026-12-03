@@ -1,8 +1,22 @@
 // Shared by the Cargo build and the installed compiler's foreign runtime build.
 use std::process::Command;
 
-pub const FDLIBM_SOURCE: &str = "numbers/tsllvm_fdlibm.c";
-pub const SOURCES: &[&str] = &["tsllvm_rt.c", "strings/tsllvm_normalize.c", FDLIBM_SOURCE];
+pub const VALUE_ENCODING_SOURCES: &[&str] = &["tsllvm_rt.c", "numbers/tsllvm_math.c"];
+
+pub const COMMON_SOURCES: &[&str] = &[
+    "numbers/tsllvm_decimal.c",
+    "numbers/tsllvm_fdlibm.c",
+    "numbers/tsllvm_shortest_decimal.c",
+    "strings/tsllvm_utf8.c",
+];
+
+pub fn bitcode_sources() -> impl Iterator<Item = &'static str> {
+    VALUE_ENCODING_SOURCES
+        .iter()
+        .copied()
+        .chain(["strings/tsllvm_normalize.c"])
+        .chain(COMMON_SOURCES.iter().copied())
+}
 
 pub const FLAGS: &[&str] = &[
     "-O2",

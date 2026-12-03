@@ -1,9 +1,13 @@
 // Node's UTF-8 TextEncoder. Its receiver brand is a private element, shared
 // by the encoding getter and both methods.
 #ifdef TSLLVM_SCALAR_TEXT
-#include "tsllvm_utf8_encode.c"
+#include "tsllvm_utf8.h"
+#define TEXT_ENCODED_LENGTH tsllvm_utf8_encoded_length
+#define TEXT_ENCODE tsllvm_utf8_encode_prefix
 #else
 #include "tsllvm_simdutf.h"
+#define TEXT_ENCODED_LENGTH tsllvm_simdutf_encoded_length
+#define TEXT_ENCODE tsllvm_simdutf_encode
 #endif
 
 #define TEXT_ENCODER_NATIVE(name)                                              \
@@ -68,15 +72,14 @@ TEXT_ENCODER_NATIVE(encode) {
   tsstr *str = input == TSV_UNDEFINED ? empty_string() : to_string(input);
   if (!str)
     return TSV_EXCEPTION;
-  size_t length = tsllvm_simdutf_encoded_length(str->units, str->len);
+  size_t length = TEXT_ENCODED_LENGTH(str->units, str->len);
   tsv result = typed_array_allocate(binary_array_prototypes[BIN_UINT8],
                                     BIN_UINT8, length);
   if (result == TSV_EXCEPTION || length == 0)
     return result;
   tsview *view = (tsview *)as_object(result);
   size_t written;
-  tsllvm_simdutf_encode(str->units, str->len, view_buffer(view)->bytes, length,
-                        &written);
+  TEXT_ENCODE(str->units, str->len, view_buffer(view)->bytes, length, &written);
   return result;
 }
 
@@ -98,9 +101,9 @@ TEXT_ENCODER_NATIVE(encode_into) {
   size_t read = 0, written = 0;
   if (view_byte_length(view, &capacity) && capacity != 0) {
     tsstr *str = as_str(input);
-    read = tsllvm_simdutf_encode(str->units, str->len,
-                                 view_buffer(view)->bytes + view->offset,
-                                 capacity, &written);
+    read = TEXT_ENCODE(str->units, str->len,
+                       view_buffer(view)->bytes + view->offset, capacity,
+                       &written);
   }
   tsv result = tsllvm_rt_object_new();
   define(as_object(result), ascii("read"), from_d(read), DATA_PROPERTY);
@@ -129,3 +132,6 @@ static tsv text_encoder_constructor(void) {
 }
 
 #undef TEXT_ENCODER_NATIVE
+
+#undef TEXT_ENCODE
+#undef TEXT_ENCODED_LENGTH

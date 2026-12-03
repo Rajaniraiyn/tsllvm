@@ -1,6 +1,8 @@
+#include "tsllvm_utf8.h"
+
 // Decode UTF-8 with replacement of each maximal malformed prefix.
-static uint32_t decode_utf8_units(const uint8_t *bytes, size_t length,
-                                  uint16_t *units, bool fatal_input) {
+uint32_t decode_utf8_units(const uint8_t *bytes, size_t length, uint16_t *units,
+                           bool fatal_input) {
   uint32_t written = 0;
   for (size_t i = 0; i < length;) {
     uint8_t lead = bytes[i++];
@@ -56,8 +58,65 @@ static uint32_t decode_utf8_units(const uint8_t *bytes, size_t length,
   return written;
 }
 
-static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
-  tsstr *result = str_alloc((uint32_t)length);
-  result->len = decode_utf8_units(bytes, length, result->units, false);
-  return result;
+size_t encode_units(const uint16_t *units, size_t len, char *bytes,
+                    bool replace_surrogates) {
+  size_t k = 0;
+  for (size_t i = 0; i < len; i++) {
+    uint32_t c = units[i];
+    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < len && units[i + 1] >= 0xDC00 &&
+        units[i + 1] <= 0xDFFF) {
+      c = 0x10000 + ((c - 0xD800) << 10) + (units[++i] - 0xDC00);
+    } else if (replace_surrogates && c >= 0xD800 && c <= 0xDFFF) {
+      c = 0xFFFD;
+    }
+    if (c < 0x80) {
+      bytes[k++] = (char)c;
+    } else if (c < 0x800) {
+      bytes[k++] = (char)(0xC0 | (c >> 6));
+      bytes[k++] = (char)(0x80 | (c & 0x3F));
+    } else if (c < 0x10000) {
+      bytes[k++] = (char)(0xE0 | (c >> 12));
+      bytes[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+      bytes[k++] = (char)(0x80 | (c & 0x3F));
+    } else {
+      bytes[k++] = (char)(0xF0 | (c >> 18));
+      bytes[k++] = (char)(0x80 | ((c >> 12) & 0x3F));
+      bytes[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
+      bytes[k++] = (char)(0x80 | (c & 0x3F));
+    }
+  }
+  return k;
+}
+
+// Find the exact output size and the prefix that fits without splitting a
+// surrogate pair or a replacement character.
+static size_t utf8_fitting_prefix(const uint16_t *units, size_t length,
+                                  size_t capacity, size_t *written) {
+  size_t read = 0, bytes = 0;
+  while (read < length) {
+    uint16_t unit = units[read];
+    bool pair = unit >= 0xD800 && unit <= 0xDBFF && length - read > 1 &&
+                units[read + 1] >= 0xDC00 && units[read + 1] <= 0xDFFF;
+    unsigned width = pair ? 4 : unit < 0x80 ? 1 : unit < 0x800 ? 2 : 3;
+    if (width > capacity - bytes)
+      break;
+    read += pair ? 2 : 1;
+    bytes += width;
+  }
+  *written = bytes;
+  return read;
+}
+
+size_t tsllvm_utf8_encoded_length(const uint16_t *units, size_t length) {
+  size_t bytes;
+  utf8_fitting_prefix(units, length, SIZE_MAX, &bytes);
+  return bytes;
+}
+
+size_t tsllvm_utf8_encode_prefix(const uint16_t *units, size_t length,
+                                 uint8_t *bytes, size_t capacity,
+                                 size_t *written) {
+  size_t read = utf8_fitting_prefix(units, length, capacity, written);
+  *written = encode_units(units, read, (char *)bytes, true);
+  return read;
 }

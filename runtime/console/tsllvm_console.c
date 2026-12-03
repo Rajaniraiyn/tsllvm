@@ -434,38 +434,6 @@ static bool console_has_line(enum ts_console_method method, const tsv *args,
   return method != TS_CONSOLE_GROUP || count != 0;
 }
 
-// A single UTF-8 encode after formatting, with Node's replacement of lone
-// surrogates at the stream boundary. Compile-time JS values retain WTF-8.
-static size_t encode_units(const uint16_t *units, size_t len, char *bytes,
-                           bool replace_surrogates) {
-  size_t k = 0;
-  for (size_t i = 0; i < len; i++) {
-    uint32_t c = units[i];
-    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < len && units[i + 1] >= 0xDC00 &&
-        units[i + 1] <= 0xDFFF) {
-      c = 0x10000 + ((c - 0xD800) << 10) + (units[++i] - 0xDC00);
-    } else if (replace_surrogates && c >= 0xD800 && c <= 0xDFFF) {
-      c = 0xFFFD;
-    }
-    if (c < 0x80) {
-      bytes[k++] = (char)c;
-    } else if (c < 0x800) {
-      bytes[k++] = (char)(0xC0 | (c >> 6));
-      bytes[k++] = (char)(0x80 | (c & 0x3F));
-    } else if (c < 0x10000) {
-      bytes[k++] = (char)(0xE0 | (c >> 12));
-      bytes[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
-      bytes[k++] = (char)(0x80 | (c & 0x3F));
-    } else {
-      bytes[k++] = (char)(0xF0 | (c >> 18));
-      bytes[k++] = (char)(0x80 | ((c >> 12) & 0x3F));
-      bytes[k++] = (char)(0x80 | ((c >> 6) & 0x3F));
-      bytes[k++] = (char)(0x80 | (c & 0x3F));
-    }
-  }
-  return k;
-}
-
 #ifndef TSLLVM_CONSOLE_COMPILER
 
 // The host stream receives one complete record. Retry interrupted or partial

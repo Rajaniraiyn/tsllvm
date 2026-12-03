@@ -17,6 +17,8 @@
 #include "abi/tsllvm_math.h"
 #include "abi/tsllvm_source_records.h"
 #include "core/tsllvm_cold_path.h"
+#include "core/tsllvm_scratch.h"
+#include "strings/tsllvm_utf8.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -217,7 +219,7 @@ static RT_NORETURN RT_COLD void fatal(const char *what) {
   abort();
 }
 
-static __attribute__((alloc_size(2))) void *xrealloc(void *p, size_t n) {
+void *xrealloc(void *p, size_t n) {
   p = realloc(p, n);
   if (!p)
     fatal("out of memory");
@@ -565,7 +567,7 @@ STATIC_STR(s_default_label, "default")
 // Number -> string
 //===----------------------------------------------------------------------===//
 
-#include "numbers/tsllvm_shortest_decimal.c"
+#include "numbers/tsllvm_shortest_decimal.h"
 
 /// Number::toString(10) (ECMA-262 6.1.6.1.20). out must hold >= 32 bytes.
 static int num_format(double d, char *out) {
@@ -726,7 +728,8 @@ static const uint16_t *scan_decimal(const uint16_t *p, const uint16_t *end,
   return q;
 }
 
-#include "numbers/tsllvm_decimal.c"
+#include "numbers/tsllvm_decimal.h"
+#include "numbers/tsllvm_decimal_fallback.c"
 
 /// StringToNumber (ECMA-262 7.1.4.1.1).
 static double str_to_num(tsstr *s) {
@@ -943,7 +946,7 @@ static bool js_pow_exact(double base, double exponent, double *result) {
   return true;
 }
 
-static double js_pow(double base, double exponent) {
+double js_pow(double base, double exponent) {
   double result;
   return js_pow_exact(base, exponent, &result) ? result : pow(base, exponent);
 }
@@ -1223,7 +1226,7 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "core/tsllvm_stack_snapshot.c"
 #endif
-#include "numbers/tsllvm_math.c"
+#include "numbers/tsllvm_math_internal.h"
 
 #include "console/tsllvm_console.c"
 
@@ -1287,8 +1290,13 @@ static tsv string_locale_upper(tsv, tsv, const tsv *, uint64_t,
 static tsv is_generator_function_constructor(const tsv *, uint64_t);
 static tsv is_async_function_constructor(const tsv *, uint64_t);
 static tsv is_async_generator_function_constructor(const tsv *, uint64_t);
+static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
+  tsstr *result = str_alloc((uint32_t)length);
+  result->len = decode_utf8_units(bytes, length, result->units, false);
+  return result;
+}
+
 // clang-format off
-#include "strings/tsllvm_utf8.c"
 #include "node/tsllvm_node_errors.c"
 #include "node/tsllvm_node_buffer.c"
 #include "node/tsllvm_node_performance.c"
