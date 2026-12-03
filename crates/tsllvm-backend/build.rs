@@ -151,6 +151,11 @@ fn main() {
         &["-gen-pass-decls", "-name", "Conversion"],
         &gen_inc.join("tsllvm/Conversion/Passes.h.inc"),
     );
+    tg(
+        &inc.join("tsllvm/Dialect/Dyn/Transforms/Passes.td"),
+        &["-gen-pass-decls", "-name", "DynTransforms"],
+        &gen_inc.join("tsllvm/Dialect/Dyn/Transforms/Passes.h.inc"),
+    );
 
     // --- C++ --------------------------------------------------------------
     std::fs::write(
@@ -178,6 +183,8 @@ fn main() {
         .files([
             cpp.join("lib/Dialect/Dyn/DynDialect.cpp"),
             cpp.join("lib/Dialect/Dyn/DynOps.cpp"),
+            cpp.join("lib/Dialect/Dyn/Transforms/EntrySlots.cpp"),
+            cpp.join("lib/Dialect/Dyn/Transforms/SplitSuspensions.cpp"),
             cpp.join("lib/Conversion/DynToLLVM.cpp"),
             cpp.join("lib/Conversion/DynToLLVMValues.cpp"),
             cpp.join("lib/Conversion/DynToLLVMObjects.cpp"),

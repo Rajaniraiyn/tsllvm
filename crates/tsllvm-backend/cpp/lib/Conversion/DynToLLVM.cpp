@@ -34,7 +34,6 @@
 #include "mlir/Interfaces/SideEffectInterfaces.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
-#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/TypeSwitch.h"
@@ -54,8 +53,6 @@
 
 namespace tsllvm {
 #define GEN_PASS_DEF_DYNTOLLVM
-#define GEN_PASS_DEF_LOCALIZEENTRYSLOTS
-#define GEN_PASS_DEF_SPLITSUSPENSIONS
 #include "tsllvm/Conversion/Passes.h.inc"
 } // namespace tsllvm
 
@@ -63,7 +60,6 @@ namespace tsllvm::lowering {
 
 // Analyses and rewrites on the dyn module that run before conversion.
 #include "BindingFields.inc"
-#include "EntrySlots.inc"
 
 #include "BindingSlots.inc"
 #include "CellEscape.inc"
@@ -81,7 +77,19 @@ namespace tsllvm::lowering {
 
 #include "ScalarBindings.inc"
 
-#include "SplitSuspensions.inc"
+// Conversion has no lowering for an unsplit activation. Name the missing pass
+// rather than report an illegal operation.
+static LogicalResult verifySuspensionsSplit(ModuleOp module) {
+  auto unsplit = module.walk([](Operation *op) {
+    if (!isa<dyn::GeneratorStartOp, dyn::AsyncStartOp,
+             dyn::AsyncGeneratorStartOp, dyn::SuspendOp, dyn::AwaitOp>(op))
+      return WalkResult::advance();
+    op->emitOpError("requires tsllvm-split-suspensions earlier in the "
+                    "pipeline");
+    return WalkResult::interrupt();
+  });
+  return failure(unsplit.wasInterrupted());
+}
 
 bool Runtime::numberOperand(Operation *op, unsigned operand) const {
   return bindingFacts.get(op, operand).is(ValueFacts::Kind::Number);
