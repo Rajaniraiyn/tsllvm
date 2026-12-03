@@ -219,6 +219,9 @@ can consume PCs directly until a hook makes the realm's CallSite prototype
 observable. Subsequent formatting honors changes to CallSite coercion.
 Function and receiver identities are available to CallSite reflection
 until the first strict frame. That frame and older frames hide both.
+Publishing a sloppy receiver can expose the realm global through
+`getThis()`. Realm reachability accounts for that escape when deciding
+which native services to keep.
 Method and receiver type names can still be captured from ordinary data
 properties and accessor descriptors in strict frames.
 Synchronous generator resumes publish a source-less frame for the
