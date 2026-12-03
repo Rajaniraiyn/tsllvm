@@ -177,7 +177,9 @@ const results = await pool(cases, CPUS, async ({ file, fixture, library, hints }
       }
       const msg: string[] = [];
       const { node, native, interrupted, stdout } = compare(normalizeOutput(want), normalizeOutput(got));
-      if (interrupted || node !== native) msg.push(`termination: node=${node} tsllvm=${native}`);
+      // Exact stderr comparison already checks the diagnostic and its error class.
+      const terminationDiffers = compareStderr ? want.code !== got.code : node !== native;
+      if (interrupted || terminationDiffers) msg.push(`termination: node=${node} tsllvm=${native}`);
       if (stdout) msg.push(describeOutputDifference("stdout", stdout));
       const stderr = compareStderr ? firstDifferingRecord(want.stderr, got.stderr) : undefined;
       if (stderr) msg.push(describeOutputDifference("stderr", stderr));
