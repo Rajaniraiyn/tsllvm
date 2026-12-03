@@ -1329,6 +1329,7 @@ void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 #include "node/tsllvm_node_system_errors.c"
 #include "node/tsllvm_node_fs.c"
 #include "node/tsllvm_node_fs_promises.c"
+#include "node/tsllvm_node_dns.c"
 #include "node/tsllvm_node_path.c"
 #include "node/tsllvm_node_os.c"
 #include "node/tsllvm_node_process.c"

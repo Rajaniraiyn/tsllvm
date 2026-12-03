@@ -136,6 +136,7 @@ static mlir::WalkResult observeRealmBindings(mlir::Operation *op,
     case BUILTIN_MODULE_path_win32:
     case BUILTIN_MODULE_module:
     case BUILTIN_MODULE_tty:
+    case BUILTIN_MODULE_dns_promises:
       return WalkResult::advance();
     case BUILTIN_MODULE_perf_hooks:
       return keep(TSLLVM_REALM_performance);

@@ -23,7 +23,7 @@ static bool node_fs_encoding_option(tsv input, const char *default_encoding,
   }
   if (truthy(*encoding) && !codec_matches(*encoding, "buffer") &&
       !node_buffer_encoding(*encoding)) {
-    node_fs_invalid_value("encoding", "is invalid encoding", *encoding);
+    node_invalid_value("encoding", "is invalid encoding", *encoding);
     return false;
   }
   if (is_object(input)) {

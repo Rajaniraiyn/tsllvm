@@ -130,6 +130,10 @@ static tsv load_node_fs_promises(void) {
   return new_builtin_module(BUILTIN_MODULE_fs_promises);
 }
 
+static tsv load_node_dns_promises(void) {
+  return new_builtin_module(BUILTIN_MODULE_dns_promises);
+}
+
 static tsv load_node_path(void) {
   tsv posix = new_builtin_module(BUILTIN_MODULE_path_posix);
   tsv win32 = new_builtin_module(BUILTIN_MODULE_path_win32);
