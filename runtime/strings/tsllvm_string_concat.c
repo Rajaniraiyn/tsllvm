@@ -1,7 +1,7 @@
 struct tsstr_buffer {
   uint32_t used;
   uint32_t capacity;
-  uint16_t units[];
+  uint16_t units[] RT_COUNTED_BY(capacity);
 };
 
 static bool string_buffer_enabled(void) {

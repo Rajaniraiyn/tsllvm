@@ -9,11 +9,12 @@ typedef enum {
 typedef struct {
   tsobject object;
   uint32_t length, capacity, extent;
-  tselementrep rep;
+  uint8_t rep;
   bool sparse;
   bool length_readonly;
   uint64_t *present; // Allocated only after a hole appears in dense storage.
-  void *elements;
+  int32_t *elements_i32 RT_COUNTED_BY_OR_NULL(capacity);
+  uint64_t *elements_wide RT_COUNTED_BY_OR_NULL(capacity);
 } tsarray;
 
 static bool is_array(tsv value) {
@@ -53,8 +54,8 @@ static bool dense_has(const tsarray *array, uint32_t index) {
 
 static tsv dense_get(const tsarray *array, uint32_t index) {
   if (array->rep == ELEMENT_I32)
-    return from_d(((int32_t *)array->elements)[index]);
-  uint64_t bits = ((uint64_t *)array->elements)[index];
+    return from_d(array->elements_i32[index]);
+  uint64_t bits = array->elements_wide[index];
   return array->rep == ELEMENT_F64 ? decode_field(FIELD_F64, bits) : bits;
 }
 
@@ -97,10 +98,15 @@ static void element_delete(tsarray *array, uint32_t index) {
 
 static void dense_write(tsarray *array, uint32_t index, tsv value) {
   if (array->rep == ELEMENT_I32)
-    ((int32_t *)array->elements)[index] = (int32_t)to_d(value);
+    array->elements_i32[index] = (int32_t)to_d(value);
   else
-    ((uint64_t *)array->elements)[index] =
+    array->elements_wide[index] =
         array->rep == ELEMENT_F64 ? encode_field(FIELD_F64, value) : value;
+}
+
+static void *dense_storage(const tsarray *array) {
+  return array->rep == ELEMENT_I32 ? (void *)array->elements_i32
+                                   : array->elements_wide;
 }
 
 // Ordinary descriptors represent indexed accessors and element attributes.
@@ -113,9 +119,10 @@ static void array_use_sparse(tsarray *array) {
   for (uint32_t i = 0; i < array->extent; i++)
     if (dense_has(array, i))
       define(&array->object, num_to_str(i), dense_get(array, i), DATA_PROPERTY);
-  free(array->elements);
+  free(dense_storage(array));
   free(array->present);
-  array->elements = NULL;
+  array->elements_i32 = NULL;
+  array->elements_wide = NULL;
   array->present = NULL;
   array->extent = array->capacity = 0;
   array->sparse = true;
@@ -135,22 +142,25 @@ static tselementrep dense_write_rep(tselementrep current, tsv value) {
 static RT_COLD void dense_widen(tsarray *array, tselementrep rep,
                                 uint32_t capacity) {
   tsarray old = *array;
-  array->elements = xrealloc(NULL, (size_t)capacity * sizeof(uint64_t));
+  array->elements_wide = xrealloc(NULL, (size_t)capacity * sizeof(uint64_t));
+  array->elements_i32 = NULL;
   array->rep = rep;
   for (uint32_t i = 0; i < old.extent; i++)
     if (dense_has(&old, i))
       dense_write(array, i, dense_get(&old, i));
-  free(old.elements);
+  free(dense_storage(&old));
 }
 
 static RT_COLD void dense_resize(tsarray *array, tselementrep rep,
                                  uint32_t capacity) {
   size_t bytes = (size_t)capacity *
                  (rep == ELEMENT_I32 ? sizeof(int32_t) : sizeof(uint64_t));
-  if (rep == array->rep)
-    array->elements = xrealloc(array->elements, bytes);
-  else
+  if (rep != array->rep)
     dense_widen(array, rep, capacity);
+  else if (rep == ELEMENT_I32)
+    array->elements_i32 = xrealloc(array->elements_i32, bytes);
+  else
+    array->elements_wide = xrealloc(array->elements_wide, bytes);
   heap_charge_allocation(bytes);
   if (array->present && capacity != array->capacity) {
     size_t before = array_presence_words(array->capacity);

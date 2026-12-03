@@ -35,6 +35,17 @@
 
 #define RT_INLINE static inline __attribute__((always_inline))
 #define RT_NORETURN __attribute__((noreturn))
+#if __has_attribute(counted_by)
+#define RT_COUNTED_BY(count) __attribute__((__counted_by__(count)))
+#else
+#define RT_COUNTED_BY(count)
+#endif
+#if __has_attribute(counted_by_or_null)
+#define RT_COUNTED_BY_OR_NULL(count)                                           \
+  __attribute__((__counted_by_or_null__(count)))
+#else
+#define RT_COUNTED_BY_OR_NULL(count)
+#endif
 #if defined(__ELF__) || defined(__MACH__)
 #define RT_HIDDEN __attribute__((visibility("hidden")))
 #else

@@ -200,7 +200,7 @@ static void heap_mark_children(tsheap_marker *marker, tsheap_slot slot) {
     if (array->rep == ELEMENT_TAGGED)
       for (uint32_t i = 0; i < array->extent; ++i)
         if (dense_has(array, i))
-          heap_mark_boxed(marker, ((const tsv *)array->elements)[i]);
+          heap_mark_boxed(marker, array->elements_wide[i]);
     break;
   }
   case HEAP_FUNCTION: {

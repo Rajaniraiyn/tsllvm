@@ -145,8 +145,8 @@ tsv tsllvm_rt_intl_locale_property(intl_locale_getter inspect, tsv value,
 }
 
 typedef struct {
-  char **tags;
   size_t count, capacity;
+  char **tags RT_COUNTED_BY(capacity);
 } intl_locale_list;
 
 static void free_locale_list(intl_locale_list *list) {
