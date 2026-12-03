@@ -28,14 +28,17 @@ static RT_NORETURN RT_COLD void report_exception_value(tsv value) {
 // Node's fatal inspector uses a minimum depth of five and skips custom
 // inspection hooks. Keep this on the fatal path so throws caught by JS do
 // not perform any formatting or reads of the thrown object's properties.
-STATIC_STR(fatal_stack_key, "stack")
-STATIC_STR(fatal_frame_prefix, "\n    at ")
-
 static tsv read_fatal_property(tsv value, tsstr *key) {
   tsv result = get_property(value, key);
   if (result == TSV_EXCEPTION)
     take_pending_exception();
   return result;
+}
+
+static void put_fatal_object(console_line *line, tsv value) {
+  tsinspect_options options = {
+      .depth_limit = 5, .compact = 3, .break_length = 80, .error_stacks = true};
+  inspect_object(line, value, &options, NULL, 0);
 }
 
 static bool inspect_fatal_object(console_line *line, tsv value) {
@@ -45,14 +48,14 @@ static bool inspect_fatal_object(console_line *line, tsv value) {
 
   // The before- and after-inspector callbacks each read stack. If inspection
   // throws, Node falls back to the last stack value it managed to read.
-  rooted[1] = read_fatal_property(value, fatal_stack_key());
-  tsv result = read_fatal_property(value, fatal_stack_key());
+  rooted[1] = read_fatal_property(value, inspect_stack_key());
+  tsv result = read_fatal_property(value, inspect_stack_key());
   if (result != TSV_EXCEPTION) {
     rooted[1] = result;
     if (is_function(value) && !is_proxy(value) && !as_function(value)->class)
       put_inspect_function(line, as_function(value), false);
     else
-      put_inspect_object(line, value, 5, 3, 80, false);
+      put_fatal_object(line, value);
     if (pending_exception == TSV_HOLE) {
       tsllvm_rt_heap_pop_roots(&roots);
       return true;
@@ -105,20 +108,14 @@ static RT_NORETURN RT_COLD void report_error_stack(tsv value,
   tsv rooted[] = {value, TSV_UNDEFINED};
   tsheap_roots roots;
   tsllvm_rt_heap_push_roots(&roots, rooted, 2, HEAP_ROOT_BOXED);
-  // The two fatal callbacks and the Error inspector each read stack.
-  for (unsigned i = 0; i < 3; ++i) {
-    tsv stack = read_fatal_property(value, fatal_stack_key());
+  // The Error inspector reads stack again after both fatal callbacks.
+  for (unsigned i = 0; i < 2; ++i) {
+    tsv stack = read_fatal_property(value, inspect_stack_key());
     if (stack != TSV_EXCEPTION)
       rooted[1] = stack;
   }
-  if (!is_str(rooted[1]) || !as_str(rooted[1])->len)
-    rooted[1] = stack_error_header(value);
-  if (!is_str(rooted[1])) {
-    take_pending_exception();
-    report_exception_value(value);
-  }
-  tsstr *text = as_str(rooted[1]);
-  bool has_frames = find_string_units(text, fatal_frame_prefix(), 0) >= 0;
+  bool has_frames =
+      is_str(rooted[1]) && inspect_stack_has_frames(as_str(rooted[1]));
   if (esm_startup && has_frames) {
     tsprivate *slot = own_stack_slot(as_object(value));
     if (slot && slot->stack->count) {
@@ -137,15 +134,16 @@ static RT_NORETURN RT_COLD void report_error_stack(tsv value,
     --length;
   }
   CONSOLE_LINE(line);
-  if (length) {
-    tsllvm_rt_console_write(STDERR_FILENO, excerpt, length);
+  if (length)
     put_unit(&line, '\n');
+  put_fatal_object(&line, value);
+  if (pending_exception != TSV_HOLE) {
+    dispose_line(&line);
+    take_pending_exception();
+    report_exception_value(value);
   }
-  if (!has_frames)
-    put_unit(&line, '[');
-  put_str(&line, text);
-  if (!has_frames)
-    put_unit(&line, ']');
+  if (length)
+    tsllvm_rt_console_write(STDERR_FILENO, excerpt, length);
   put_cstr(&line, "\n\nNode.js v26.13.1");
   emit_line(&line, STDERR_FILENO, 0);
   dispose_line(&line);
@@ -163,7 +161,7 @@ static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
     // own stack property instead.
     if (RT_LINKED(TSLLVM_LINK_STACKS) &&
         (own_stack_slot(as_object(value)) ||
-         own_slot(as_object(value), fatal_stack_key()) != MISSING_SLOT))
+         own_slot(as_object(value), inspect_stack_key()) != MISSING_SLOT))
       report_error_stack(value, excerpt, length, esm_startup);
     report_exception_value(value);
   }

@@ -349,8 +349,8 @@ disabled and roots the thrown value across observable `stack` property
 reads. For an Error with an own stack, startup reports use the CommonJS
 throw excerpt or the ESM creation excerpt from its first captured PC.
 When ESM has no usable creation frame, the report uses the loader rethrow
-excerpt. Inspection of additional Error properties and broader exotic
-object coverage are tracked with the JS stack work.
+excerpt. The shared inspector formats Error stacks and own properties in
+fatal reports, including errors nested in ordinary objects.
 [#247](https://github.com/Rajaniraiyn/tsllvm/pull/247),
 [#266](https://github.com/Rajaniraiyn/tsllvm/pull/266),
 [#278](https://github.com/Rajaniraiyn/tsllvm/pull/278),
