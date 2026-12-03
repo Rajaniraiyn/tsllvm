@@ -502,6 +502,9 @@ static tsstr *str_from_wtf8(const uint8_t *p, size_t n) {
 
 #include "strings/tsllvm_string_builder.c"
 #include "strings/tsllvm_string_concat.c"
+#ifndef TSLLVM_CONSOLE_COMPILER
+#include "core/tsllvm_stack.c"
+#endif
 
 static bool str_eq(const tsstr *a, const tsstr *b) {
   return a == b || (!symbol_key(a) && !symbol_key(b) && a->len == b->len &&
@@ -563,8 +566,6 @@ STATIC_STR(s_default_label, "default")
 //===----------------------------------------------------------------------===//
 // Number -> string
 //===----------------------------------------------------------------------===//
-
-#include "core/tsllvm_stack.c"
 
 #include "numbers/tsllvm_shortest_decimal.h"
 
