@@ -68,10 +68,10 @@ impl Compiler {
             .flag("-Wnullable-to-nonnull-conversion")
             .flag("-ffp-contract=off")
             .include(&sources.ryu)
-            .file(sources.root.join("tsllvm_rt.c"))
             .files(
-                runtime_clang::COMMON_SOURCES
+                runtime_clang::VALUE_ENCODING_SOURCES
                     .iter()
+                    .chain(runtime_clang::COMMON_SOURCES)
                     .map(|source| sources.root.join(source)),
             );
         if let Some(sdk) = &self.sdk {
@@ -209,19 +209,26 @@ impl Compiler {
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
             if let Some(units) = &native_common_units {
-                let core = out.join(format!("tsllvm_rt_{encoding}_core.o"));
-                run(compile_runtime("tsllvm_rt.c")
-                    .args([
-                        "-DTSLLVM_PRECOMPILED_RUNTIME",
-                        "-DTSLLVM_SCALAR_TEXT",
-                        "-fvisibility=hidden",
-                        "-fdata-sections",
-                    ])
-                    .arg("-o")
-                    .arg(&core));
+                let encoded_units = runtime_clang::VALUE_ENCODING_SOURCES
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &source)| {
+                        let unit = out.join(format!("tsllvm_rt_{encoding}_{index}.o"));
+                        run(compile_runtime(source)
+                            .args([
+                                "-DTSLLVM_PRECOMPILED_RUNTIME",
+                                "-DTSLLVM_SCALAR_TEXT",
+                                "-fvisibility=hidden",
+                                "-fdata-sections",
+                            ])
+                            .arg("-o")
+                            .arg(&unit));
+                        unit
+                    })
+                    .collect::<Vec<_>>();
                 run(Command::new(&self.clang)
                     .args(["-r", "-nostdlib"])
-                    .arg(&core)
+                    .args(encoded_units)
                     .args(units)
                     .arg("-o")
                     .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
