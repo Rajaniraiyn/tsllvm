@@ -151,6 +151,7 @@ static unsigned observeTemporalTypes(mlir::Value value) {
                         .Case("Duration", TSLLVM_LINK_TEMPORAL)
                         .Case("Instant", TSLLVM_LINK_TEMPORAL_INSTANT)
                         .Case("PlainTime", TSLLVM_LINK_TEMPORAL_PLAIN_TIME)
+                        .Case("PlainDate", TSLLVM_LINK_TEMPORAL_PLAIN_DATE)
                         .Default(0);
     types |= type;
     return type == 0;

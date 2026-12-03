@@ -687,6 +687,11 @@ feature. The C adapter reads JavaScript fields before applying overflow,
 so arbitrarily large Numbers can be constrained without wrapping at the
 narrower C ABI.
 
+PlainDate stores ISO year, month and day inline and uses a separate link
+feature. The pinned provider resolves ISO month codes, calendar arithmetic,
+week fields and display annotations. Ordered property reads and positive
+integer conversion happen before the C ABI receives a partial date.
+
 Named time zones use the Node ICU bundle's `zoneinfo64.res` through
 `ZoneInfo64TzdbProvider`. Keep the zone resource independent of the Duration
 slice. The source and version are shared with Date and Intl.

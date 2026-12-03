@@ -165,5 +165,7 @@ REALM_FIELD(tsv, temporal_instant_constructor, )
 REALM_FIELD(tsv, temporal_instant_prototype, )
 REALM_FIELD(tsv, temporal_plain_time_constructor, )
 REALM_FIELD(tsv, temporal_plain_time_prototype, )
+REALM_FIELD(tsv, temporal_plain_date_constructor, )
+REALM_FIELD(tsv, temporal_plain_date_prototype, )
 #endif
 #undef REALM_FIELD
