@@ -725,6 +725,7 @@ impl FnGen<'_, '_, '_> {
             None,
             legacy.as_ref(),
             self.m.locations.generated(site, "Function constructor"),
+            false,
         )
         .map_err(|error| CompileError {
             span: site,

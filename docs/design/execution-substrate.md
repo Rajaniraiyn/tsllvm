@@ -190,7 +190,8 @@ assignment stores the replacement without formatting the snapshot.
 Error construction reads the frame limit after message and cause
 evaluation. The constructor captures when a source call scope is active.
 An active scope can root its function object when capture needs to trim
-through a caller. Trimming skips through the nearest matching function
+through a caller. A direct call carries this identity when its declaration
+already materializes a function object. Trimming skips through the nearest matching function
 identity and applies the frame limit to the remaining sites. An absent
 match yields an empty trace, including when another closure has the same
 compiled entry.

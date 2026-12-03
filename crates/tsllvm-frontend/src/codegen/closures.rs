@@ -143,8 +143,17 @@ pub(super) fn analyze<'a, 's>(
     linked: Option<&'s Linked<'s>>,
     legacy: Option<&'s annex_b::AnnexB>,
     locations: Locations,
+    tracks_stack_sites: bool,
 ) -> Result<Module<'a, 's>> {
-    analyze_program(program, scoping, linked, legacy, locations, None)
+    analyze_program(
+        program,
+        scoping,
+        linked,
+        legacy,
+        locations,
+        None,
+        tracks_stack_sites,
+    )
 }
 
 pub(super) fn analyze_program<'a, 's>(
@@ -154,6 +163,7 @@ pub(super) fn analyze_program<'a, 's>(
     legacy: Option<&'s annex_b::AnnexB>,
     locations: Locations,
     eval: Option<&eval::script::EvalEntry>,
+    tracks_stack_sites: bool,
 ) -> Result<Module<'a, 's>> {
     let scoping = legacy.map_or(scoping, |legacy| &legacy.scoping);
     let root = program.scope_id.get().expect("semantic ran");
@@ -228,7 +238,7 @@ pub(super) fn analyze_program<'a, 's>(
     let mut m = Module {
         scoping,
         source: program.source_text,
-        tracks_stack_sites: linked.is_none() && stack_sites::may_observe(program),
+        tracks_stack_sites,
         throw_display_path: None,
         program_span: program.span,
         locations,

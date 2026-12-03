@@ -106,6 +106,14 @@ fn stack_observation_key(key: &str) -> bool {
     )
 }
 
+impl Module<'_, '_> {
+    pub(super) fn tracks_function_identity(&self, idx: usize) -> bool {
+        self.tracks_stack_sites
+            && idx != 0
+            && (!self.fns[idx].declaration || self.closures.materialized.contains(&idx))
+    }
+}
+
 impl FnGen<'_, '_, '_> {
     pub(super) fn scoped_call(
         &mut self,
