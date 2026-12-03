@@ -1,22 +1,33 @@
 typedef struct tsstack_frame {
   const struct tsstack_frame *TSLLVM_NULLABLE caller;
   const uint8_t *TSLLVM_NULLABLE site;
+  tsv identity;
+  tsheap_roots identity_root;
 } tsstack_frame;
 
-_Static_assert(sizeof(tsstack_frame) == 2 * sizeof(void *),
-               "StackEnterLowering allocates two pointer fields");
+_Static_assert(sizeof(tsstack_frame) <= TSLLVM_STACK_FRAME_WORDS * sizeof(tsv),
+               "logical frame size exceeds its compiler allocation");
+_Static_assert(_Alignof(tsstack_frame) <= 8,
+               "logical frame alignment exceeds its compiler allocation");
 
 static _Thread_local const tsstack_frame *TSLLVM_NULLABLE stack_top;
 
 void tsllvm_rt_stack_enter(tsstack_frame *TSLLVM_NONNULL frame,
-                           const uint8_t *TSLLVM_NULLABLE site) {
-  *frame = (tsstack_frame){stack_top, site};
+                           const uint8_t *TSLLVM_NULLABLE site, tsv identity) {
+  frame->caller = stack_top;
+  frame->site = site;
+  frame->identity = is_function(identity) ? identity : TSV_UNDEFINED;
+  if (frame->identity != TSV_UNDEFINED)
+    tsllvm_rt_heap_push_roots(&frame->identity_root, &frame->identity, 1,
+                              HEAP_ROOT_BOXED);
   stack_top = frame;
 }
 
 void tsllvm_rt_stack_leave(tsstack_frame *TSLLVM_NONNULL frame) {
   assert(stack_top == frame);
   stack_top = frame->caller;
+  if (frame->identity != TSV_UNDEFINED)
+    tsllvm_rt_heap_pop_roots(&frame->identity_root);
 }
 
 const uint8_t *TSLLVM_NULLABLE tsllvm_rt_stack_site_at(uint64_t depth) {
