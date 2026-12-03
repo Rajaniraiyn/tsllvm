@@ -158,6 +158,8 @@ static void dispatch_uncaught(tspending_exception exception,
     restore_pending_exception(exception);
     if (kind == UNCAUGHT_MODULE)
       tsllvm_rt_report_esm_exception();
+    if (kind == UNCAUGHT_REJECTION)
+      report_rejection_exception();
     if (kind == UNCAUGHT_MICROTASK)
       report_microtask_exception();
     tsllvm_rt_report_exception();

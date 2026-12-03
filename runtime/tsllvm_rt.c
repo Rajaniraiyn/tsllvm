@@ -1315,6 +1315,7 @@ static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
 RT_NORETURN void tsllvm_rt_report_exception(void);
 RT_NORETURN void tsllvm_rt_report_esm_exception(void);
 static RT_NORETURN void report_microtask_exception(void);
+static RT_NORETURN void report_rejection_exception(void);
 static void activate_dynamic_dispatcher(void);
 void tsllvm_rt_raise_at(tsv value, const uint8_t *site);
 // clang-format off

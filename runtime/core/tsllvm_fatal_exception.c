@@ -104,7 +104,7 @@ static bool inspect_fatal_object(console_line *line, tsv value) {
 static RT_NORETURN RT_COLD void report_error_stack(tsv value,
                                                    const char *excerpt,
                                                    size_t length,
-                                                   bool esm_startup) {
+                                                   bool captured_excerpt) {
   tsv rooted[] = {value, TSV_UNDEFINED};
   tsheap_roots roots;
   tsllvm_rt_heap_push_roots(&roots, rooted, 2, HEAP_ROOT_BOXED);
@@ -116,7 +116,7 @@ static RT_NORETURN RT_COLD void report_error_stack(tsv value,
   }
   bool has_frames =
       is_str(rooted[1]) && inspect_stack_has_frames(as_str(rooted[1]));
-  if (esm_startup && has_frames) {
+  if (captured_excerpt && has_frames) {
     tsprivate *slot = own_stack_slot(as_object(value));
     if (slot && slot->stack->count) {
       const uint8_t *site = slot->stack->frames[0].site;
@@ -154,7 +154,7 @@ static RT_NORETURN RT_COLD void report_error_stack(tsv value,
 static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
                                                     const char *excerpt,
                                                     size_t length,
-                                                    bool esm_startup) {
+                                                    bool captured_excerpt) {
   if (is_error(value)) {
     // Error.prototype.stack is an accessor, so instances carry the snapshot
     // in a private slot; Error.captureStackTrace or an assignment leaves an
@@ -162,7 +162,7 @@ static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
     if (RT_LINKED(TSLLVM_LINK_STACKS) &&
         (own_stack_slot(as_object(value)) ||
          own_slot(as_object(value), inspect_stack_key()) != MISSING_SLOT))
-      report_error_stack(value, excerpt, length, esm_startup);
+      report_error_stack(value, excerpt, length, captured_excerpt);
     report_exception_value(value);
   }
   if (length)
@@ -210,5 +210,14 @@ RT_NORETURN RT_COLD void tsllvm_rt_report_esm_exception(void) {
 static RT_NORETURN RT_COLD void report_microtask_exception(void) {
   tsv value = tsllvm_rt_take_exception();
   static const char excerpt[] = "\n<anonymous_script>:0\n\n";
-  report_with_excerpt(value, excerpt, sizeof(excerpt) - 1, false);
+  report_with_excerpt(value, excerpt, sizeof(excerpt) - 1, true);
+}
+
+static RT_NORETURN RT_COLD void report_rejection_exception(void) {
+  tsv value = tsllvm_rt_take_exception();
+  static const char excerpt[] =
+      "\nnode:internal/process/promises:324\n"
+      "    triggerUncaughtException(err, true /* fromPromise */);\n"
+      "    ^\n";
+  report_with_excerpt(value, excerpt, sizeof(excerpt) - 1, true);
 }

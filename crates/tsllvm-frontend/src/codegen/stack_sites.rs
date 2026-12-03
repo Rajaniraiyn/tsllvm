@@ -97,6 +97,7 @@ fn stack_observation_key(key: &str) -> bool {
         key,
         "captureStackTrace"
             | "stack"
+            | "reject"
             | "getOwnPropertyDescriptor"
             | "getOwnPropertyNames"
             | "getOwnPropertyDescriptors"
@@ -321,7 +322,7 @@ impl FnGen<'_, '_, '_> {
             .m
             .throw_display_path
             .as_deref()
-            .filter(|_| !commonjs && !async_frame)
+            .filter(|_| !async_frame)
             .map_or_else(String::new, |path| {
                 let excerpt = super::throw_sites::excerpt(path, source);
                 format!(", fatal_excerpt = {}", mlir_str(excerpt.as_bytes()))
