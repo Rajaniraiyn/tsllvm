@@ -64,6 +64,7 @@ void populateStackPatterns(const TypeConverter &converter,
   patterns.add<StackSiteLowering, StackEnterLowering,
                RuntimeCallLowering<dyn::StackFormatFrameOp>,
                RuntimeCallLowering<dyn::StackLeaveOp>,
-               RuntimeCallLowering<dyn::StackActiveSiteOp>>(
+               RuntimeCallLowering<dyn::StackActiveSiteOp>,
+               RuntimeCallLowering<dyn::StackCaptureOp>>(
       converter, patterns.getContext(), rt);
 }

@@ -34,3 +34,10 @@ def Dyn_StackActiveSiteOp : Dyn_Op<"stack.active_site"> {
   let results = (outs Dyn_StackPCType:$site);
   let assemblyFormat = "$depth attr-dict";
 }
+
+def Dyn_StackCaptureOp : Dyn_Op<"stack.capture"> {
+  let summary = "Install a lazy stack snapshot on an object";
+  let arguments = (ins Dyn_ValueType:$target);
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "$target attr-dict";
+}
