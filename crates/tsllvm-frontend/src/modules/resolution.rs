@@ -35,8 +35,16 @@ impl<T> RequireResolution<T> {
 
 pub(super) enum Failure {
     Diagnostic(String),
-    PathNotExported { subpath: String, package: PathBuf },
+    PathNotExported {
+        subpath: String,
+        package: PathBuf,
+    },
     InvalidExports(PathBuf),
+    InvalidExportTarget {
+        target: String,
+        key: String,
+        package: PathBuf,
+    },
 }
 
 impl From<String> for Failure {
@@ -58,6 +66,17 @@ impl std::fmt::Display for Failure {
             }
             Self::InvalidExports(package) => {
                 write!(f, "ERR_INVALID_PACKAGE_CONFIG: {}", package.display())
+            }
+            Self::InvalidExportTarget {
+                target,
+                key,
+                package,
+            } => {
+                write!(
+                    f,
+                    "ERR_INVALID_PACKAGE_TARGET: {target:?} for {key:?} in {}",
+                    package.display()
+                )
             }
         }
     }
@@ -191,7 +210,43 @@ impl Resolution {
                     message,
                 })
             }
+            Err(Failure::InvalidExportTarget {
+                target,
+                key,
+                package,
+            }) => Ok(Self::invalid_export_target(parent, &target, &key, &package)),
             Err(error) => Err(error),
+        }
+    }
+
+    fn invalid_export_target(
+        parent: &File,
+        target: &str,
+        key: &str,
+        package: &Path,
+    ) -> RequireResolution<Target> {
+        use std::fmt::Write;
+
+        let quoted = serde_json::to_string(target).expect("strings are JSON serializable");
+        let manifest = package.display();
+        let mut message = if key == "." {
+            format!(
+                "Invalid \"exports\" main target {quoted} defined in the package config {manifest}"
+            )
+        } else {
+            format!(
+                "Invalid \"exports\" target {quoted} defined for '{key}' in the package config {manifest}"
+            )
+        };
+        if parent.in_package_scope(package) {
+            let _ = write!(message, " imported from {}", parent.path.display());
+        }
+        if !target.is_empty() && !target.starts_with("./") {
+            message.push_str("; targets must start with \"./\"");
+        }
+        RequireResolution::PackageError {
+            code: "ERR_INVALID_PACKAGE_TARGET",
+            message,
         }
     }
 
@@ -286,6 +341,15 @@ impl Resolution {
                 if !import && Self::mixed_exports(&package) =>
             {
                 Err(Failure::InvalidExports(package))
+            }
+            Err(ResolveError::InvalidPackageTarget(target, key, package))
+                if !import && (key == "." || key.starts_with("./")) =>
+            {
+                Err(Failure::InvalidExportTarget {
+                    target,
+                    key,
+                    package,
+                })
             }
             Err(error) => {
                 let code = match &error {
