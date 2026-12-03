@@ -62,7 +62,7 @@ impl FnGen<'_, '_, '_> {
             operands.push(self.undefined());
             types.push("!dyn.value");
         }
-        if info.class.new_target {
+        if self.m.passes_new_target(target) {
             operands.push(self.undefined());
             types.push("!dyn.value");
         }

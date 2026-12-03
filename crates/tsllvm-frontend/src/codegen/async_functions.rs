@@ -129,7 +129,7 @@ impl FnGen<'_, '_, '_> {
         let resume = self.block();
         let site = span
             .filter(|_| !self.m.fns[self.idx].is_generator())
-            .and_then(|span| self.stack_site(span, true))
+            .and_then(|span| self.stack_site(span, stack_sites::FrameKind::Async))
             .map_or_else(String::new, |site| format!(" at {site}"));
         self.term(format!(
             "{dyn_op_await} {prepared}, {resume}{site}",

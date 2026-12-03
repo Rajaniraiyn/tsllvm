@@ -112,6 +112,28 @@ impl Module<'_, '_> {
             && idx != 0
             && (!self.fns[idx].declaration || self.closures.materialized.contains(&idx))
     }
+
+    pub(super) fn records_constructor_kind(&self, idx: usize) -> bool {
+        let function = &self.fns[idx];
+        self.tracks_function_identity(idx)
+            && matches!(function.node, FunctionNode::Ordinary(_))
+            && !function.is_async()
+            && !function.is_generator()
+            && !self.is_direct_literal(idx)
+    }
+
+    pub(super) fn passes_new_target(&self, idx: usize) -> bool {
+        idx != 0
+            && !self.fns[idx].lexical_function()
+            && (self.fns[idx].class.new_target || self.records_constructor_kind(idx))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum FrameKind {
+    Ordinary,
+    Constructor,
+    Async,
 }
 
 impl FnGen<'_, '_, '_> {
@@ -133,9 +155,18 @@ impl FnGen<'_, '_, '_> {
                 callee => callee.span(),
             }
         };
-        let Some(site) = self.stack_site(span, false) else {
+        let Some(mut site) = self.stack_site(span, FrameKind::Ordinary) else {
             return self.op(text);
         };
+        if self.m.records_constructor_kind(self.idx) {
+            let constructor = self.stack_site(span, FrameKind::Constructor).unwrap();
+            let undefined = self.undefined();
+            let constructing = self.binary(BinOp::StrictInequality, "%new_target", &undefined);
+            let constructing = self.truthy(&constructing);
+            site = self.op(format!(
+                "arith.select {constructing}, {constructor}, {site} : !dyn.stack_pc"
+            ));
+        }
         let identity = if self.stack_identity { " as %self" } else { "" };
         let frame = self.op(format!(
             "{op} {site}{identity}",
@@ -149,7 +180,7 @@ impl FnGen<'_, '_, '_> {
         result
     }
 
-    pub(super) fn stack_site(&mut self, span: Span, async_frame: bool) -> Option<String> {
+    pub(super) fn stack_site(&mut self, span: Span, kind: FrameKind) -> Option<String> {
         if !self.m.tracks_stack_sites {
             return None;
         }
@@ -187,7 +218,12 @@ impl FnGen<'_, '_, '_> {
                     (line.number, line.prefix().encode_utf16().count() + 1)
                 })
         };
-        let async_attr = if async_frame { ", async_frame" } else { "" };
+        let async_frame = matches!(kind, FrameKind::Async);
+        let frame_attr = match kind {
+            FrameKind::Ordinary => "",
+            FrameKind::Constructor => ", constructor_frame",
+            FrameKind::Async => ", async_frame",
+        };
         let entry_attr = if self.idx == 0
             && !async_frame
             && self.m.linked.as_ref().is_none_or(|linked| linked.id == 0)
@@ -214,7 +250,7 @@ impl FnGen<'_, '_, '_> {
         Some(self.op(format!(
             "{op} {name}, loc({location}) {{utf16_column = {column} : i32, \
              utf16_position = {position} : i32, enclosing_line = {enclosing_line} : i32, \
-             enclosing_column = {enclosing_column} : i32{async_attr}{entry_attr}{excerpt}}}",
+             enclosing_column = {enclosing_column} : i32{frame_attr}{entry_attr}{excerpt}}}",
             op = crate::dyn_ops::DynOp::StackSite
         )))
     }
