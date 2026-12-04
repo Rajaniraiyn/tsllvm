@@ -577,3 +577,5 @@ The pipeline is the LLVM 23 O2 per-module pipeline over the linked module.
 - **GlobalOpt's static-constructor evaluator** never runs. The program has no `llvm.global_ctors`, because module initialization runs from `main`.
 - **Loop vectorization** applied once in the whole set: the `Float64Array` fill in `typed-array-counted`. The sum in the same workload is rejected because its FP reduction cannot be reordered. That is correct for JavaScript.
 - **SLP vectorization** formed 72 trees and judged most candidates not beneficial.
+
+The [specializer design](../docs/design/specializer.md) draws its plan from these numbers.

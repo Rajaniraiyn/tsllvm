@@ -9,15 +9,15 @@ The evidence comes from two places:
 
 ## 1. What the evidence says
 
-**Most specialization already happens in LLVM.** The runtime is linked as bitcode into the program module before an ordinary O2 pipeline runs. On the census, 86% of the program's runtime call sites end up inlined, and 0.7% are deleted. Only 13% stay general.
+**Most specialization already happens in LLVM.** The runtime is linked as bitcode into the program module before an ordinary O2 pipeline runs. The census covers 453,462 runtime call sites in 85 compiled programs. Of those, 85.9% end up inlined, 1.1% are folded or deleted, and 0.3% remain only on cold guard-miss or exception paths. 12.7% stay general.
 
 **The rest is blocked by size, not by opacity.**
 
-- 89% of the general sites are blocked by the inliner's cost model (`TooCostly`). The callee is visible but too large at that site, or the caller has used its budget.
-- 10% are `noinline` by design: the stack guard and cold reporting thunks.
-- Indirect calls and bodyless declarations are a small share of sites.
+- 89% of the general sites are blocked by the inliner's cost model (`TooCostly`), 51,170 of 57,454. The callee is visible but too large at that site, or the caller has used its budget.
+- 10.9% are `noinline` by design: the stack guard (5,600) and cold reporting thunks (684).
+- Indirect calls and bodyless declarations do not appear at the sites the program itself makes.
 
-The largest single entry was the literal-property inline cache (`tsllvm_rt_object_get_literal`, 77 instructions, about 8,100 general sites). The first slice (§9) makes its hit path inlinable.
+The largest single entry is the literal-property inline cache (`tsllvm_rt_object_get_literal`, 77 instructions, 24,905 of 25,056 sites general). The first slice (§9) makes its hit path inlinable.
 
 **What is left after inlining is the blocker for the next step.** Inlined runtime bodies leave calls behind in program code. Their effects stop LLVM from forwarding or hoisting loads:
 
@@ -28,19 +28,19 @@ The largest single entry was the literal-property inline cache (`tsllvm_rt_objec
 
 Almost every remaining callee has inferred memory effects `any`. In program functions:
 
-- LICM reports about 4,400 loads on the benchmarks alone that it cannot hoist "because the loop may invalidate its value".
-- GVN reports tens of thousands of clobbered loads.
+- LICM reports 240,056 loads that it cannot hoist "because the loop may invalidate its value", against 62,637 hoists.
+- GVN reports 2.2 million clobbered loads, against 32,178 eliminations.
 
 **LLVM's specializing passes mostly do not fire on our code.**
 
 | Pass | Runs in our O2 pipeline | Fires on our code | Why not |
 |---|---|---|---|
-| Inliner | yes | 86% of runtime sites | size budget (§6) |
+| Inliner | yes | 85.9% of runtime sites | size budget (§6) |
 | IPSCCP | yes | constant propagation of link features and arguments | — |
 | Function specialization (inside IPSCCP) | yes; `-force-specialization` produces about 20,000 clones on Richards | no clones on any benchmark | profitability thresholds: minimum function size, minimum savings, `funcspec-on-address` off. The constants it would key on (closure entry pointers, intrinsic IDs) mostly sit in memory, not in arguments |
 | GlobalOpt static-constructor evaluator (`Evaluator.cpp`) | yes | never | there are no `llvm.global_ctors`; module initialization runs from `main`. The evaluator also refuses loops, executes each block at most once, and cannot call declarations |
-| Loop vectorizer | yes | 1 loop in about 50 candidates on `bench/` | calls in loop bodies (the most common reason), values used outside the loop that are not reductions, unknown trip counts. The `Float64Array` sum is rejected because the FP reduction cannot be reordered. That is correct: JavaScript addition is not associative |
-| SLP vectorizer | yes | 1 tree in about 1,470 | "not beneficial": scalar boxed code has few isomorphic operations |
+| Loop vectorizer | yes | 1 loop of about 4,300 rejected candidates, across all three sets | calls in loop bodies (the most common reason), values used outside the loop that are not reductions, unknown trip counts. The `Float64Array` sum is rejected because the FP reduction cannot be reordered. That is correct: JavaScript addition is not associative |
+| SLP vectorizer | yes | 72 trees; 141,519 candidates rejected | "not beneficial": scalar boxed code has few isomorphic operations |
 | LICM, GVN | yes | partly | loads clobbered by calls with unknown effects |
 | Loop unswitching, versioning LICM | trivial unswitching only | — | `simple-loop-unswitch<no-nontrivial>` at O2; LoopVersioningLICM is not in the pipeline |
 
