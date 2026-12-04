@@ -129,7 +129,7 @@ fn compile_frontend(path: &Path, emit: bool) -> ExitCode {
             return io_error(&format!("{}: {e}", path.display()));
         }
     };
-    match tsllvm_frontend::compile_file_to_mlir(path, &source) {
+    match tsllvm_frontend::compile(path, &source, &[], false) {
         Ok(_) if !emit => ExitCode::SUCCESS,
         Ok(mlir) => match io::stdout().lock().write_all(mlir.as_bytes()) {
             Ok(()) => ExitCode::SUCCESS,
