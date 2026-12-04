@@ -7,6 +7,8 @@ enum { HEAP_MIN_COLLECTION_INTERVAL = 8 * 1024 * 1024 };
 
 static size_t heap_collection_interval = HEAP_MIN_COLLECTION_INTERVAL;
 static size_t heap_collections, heap_last_live_bytes;
+// Diagnostic counters for TSLLVM_GC_STATS. Both are off the allocation path.
+static size_t heap_due_polls, heap_boundary_checks;
 static uint64_t heap_pause_ns;
 static bool heap_collection_started, heap_collection_enabled;
 static bool heap_collection_stress, heap_report_stats;
@@ -26,10 +28,9 @@ static void heap_begin_host_collection(void) {
   // A program root table, even an empty one, certifies the generated ABI.
   heap_collection_enabled =
       heap_program_roots() && !getenv("TSLLVM_DISABLE_GC");
-  if (heap_collection_enabled) {
+  heap_report_stats = getenv("TSLLVM_GC_STATS") != NULL;
+  if (heap_collection_enabled)
     heap_collection_stress = getenv("TSLLVM_GC_STRESS") != NULL;
-    heap_report_stats = getenv("TSLLVM_GC_STATS") != NULL;
-  }
 #endif
 }
 
@@ -47,6 +48,7 @@ int32_t tsllvm_rt_heap_poll_due(void) {
 
 static void heap_collect_at_host_boundary(void) {
 #ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
+  ++heap_boundary_checks;
   if (!tsllvm_rt_heap_poll_due())
     return;
 
@@ -77,13 +79,62 @@ static void heap_collect_at_host_boundary(void) {
 RT_COLD_PATH void tsllvm_rt_heap_poll(const uint64_t *slots, uint64_t boxed,
                                       uint64_t raw) {
   tsheap_frame_roots roots;
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
+  ++heap_due_polls;
+#endif
   tsllvm_rt_heap_push_frame(&roots, slots, boxed, raw);
   heap_collect_at_host_boundary();
   tsllvm_rt_heap_pop_frame(&roots);
 }
 
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
+enum { HEAP_LAYOUT_LIMIT = HEAP_STACK_SNAPSHOT + 1 };
+
+static void heap_report_layouts(const char *label, const size_t *bytes) {
+  fprintf(stderr, "tsllvm gc %s", label);
+  for (unsigned layout = 0; layout < HEAP_LAYOUT_LIMIT; ++layout)
+    if (bytes[layout])
+      fprintf(stderr, " %u=%zu", layout, bytes[layout]);
+  fputc('\n', stderr);
+}
+
+// Slot bytes by layout id (the tsheap_layout order): every occupied slot,
+// then the slots reachable from the published roots at exit. Occupied bytes
+// far above reachable bytes mean collection did not run; close values mean
+// something still references the garbage.
+static void heap_report_occupancy(void) {
+  size_t occupied[HEAP_LAYOUT_LIMIT] = {0}, reachable[HEAP_LAYOUT_LIMIT] = {0};
+  size_t pages = 0;
+  for (tsheap_page *page = heap_pages; page; page = page->next, ++pages)
+    for (size_t slot = 0; slot < page->used; ++slot) {
+      unsigned layout = page->layouts[slot] & ~HEAP_MARKED;
+      if (layout != HEAP_FREE && layout < HEAP_LAYOUT_LIMIT)
+        occupied[layout] += page->stride;
+    }
+  tsheap_marker marker = {.index = heap_index()};
+  heap_mark_roots(&marker);
+  heap_mark_closure(&marker);
+  for (size_t i = 0; i < marker.count; ++i) {
+    unsigned layout = *heap_slot_layout(marker.work[i]) & ~HEAP_MARKED;
+    if (layout < HEAP_LAYOUT_LIMIT)
+      reachable[layout] += marker.work[i].page->stride;
+  }
+  heap_mark_dispose(&marker, true);
+  fprintf(stderr,
+          "tsllvm gc detail enabled=%d root_table=%d opaque=%d pages=%zu "
+          "arena_bytes=%zu due_polls=%zu boundary_checks=%zu debt=%zu\n",
+          heap_collection_enabled, heap_program_roots() != NULL,
+          heap_has_opaque_allocations, pages, heap_span_bytes, heap_due_polls,
+          heap_boundary_checks, heap_allocation_debt);
+  heap_report_layouts("occupied", occupied);
+  heap_report_layouts("reachable", reachable);
+}
+#endif
+
 static void heap_report_host_collection(void) {
 #ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
+  if (!heap_collection_started)
+    heap_begin_host_collection();
   if (!heap_report_stats)
     return;
   heap_report_stats = false;
@@ -99,5 +150,6 @@ static void heap_report_host_collection(void) {
           "pause_ns=%llu maxrss_kib=%ld\n",
           heap_collections, heap_last_live_bytes, heap_peak_span_bytes,
           (unsigned long long)heap_pause_ns, peak_rss_kib);
+  heap_report_occupancy();
 #endif
 }
