@@ -193,7 +193,8 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
       name = observeKey(get.getLeft(), get.getRight());
       lookup = get.getResult();
     } else if (auto has = dyn_cast<ObjectHasOp>(op))
-      name = observeKey(has.getLeft(), has.getRight());
+      // `key in object` puts the key on the left.
+      name = observeKey(has.getRight(), has.getLeft());
     else if (auto set = dyn_cast<ObjectSetOp>(op))
       name = observeKey(set.getObject(), set.getKey());
     else if (auto remove = dyn_cast<ObjectDeleteOp>(op))

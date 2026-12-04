@@ -23,8 +23,9 @@ static bool observesNormalization(mlir::Operation *op) {
   };
   if (auto key = dyn_cast<ObjectGetOp>(op))
     return inspectKey(key.getRight());
-  if (auto key = dyn_cast<ObjectHasOp>(op))
-    return inspectKey(key.getRight());
+  // `key in object` puts the key on the left.
+  if (auto has = dyn_cast<ObjectHasOp>(op))
+    return inspectKey(has.getLeft());
   if (auto get = dyn_cast<RealmGetOp>(op))
     return seesPrototype(get.getName());
   if (auto call = dyn_cast<IntrinsicCallOp>(op))
