@@ -42,7 +42,7 @@ Flags:
       --time-phases          Print one JSON phase timing record in nanoseconds on stderr
       --time-passes          Report MLIR and LLVM pass timings
       --print <REPORT>       Print a report to stderr
-                             [possible values: passes, size]
+                             [possible values: passes, size, specialization]
   -v                         Print build stages and tool invocations
   -h, --help                 Print help
 

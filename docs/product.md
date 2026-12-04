@@ -70,6 +70,7 @@ with `source <(tsllvm completions bash)` in Bash or
 | `-C relocation-model=pic\|static`, `-C code-model=…` | **(now)** target-specific code generation |
 | `--print=passes` | **(now)** list the MLIR and LLVM optimization pipelines reached by the build on stderr |
 | `--print=size` | **(now)** report the size in bytes of each published artifact on stderr |
+| `--print=specialization` | **(now)** one JSON line on stderr: per runtime entry point, how many program call sites LLVM inlined or deleted, left on a cold guard or exception path, or left general, with the blocker for each general site, plus optimization remark counts per pass ([census](../research/measurements.md#specialization-census)) |
 | `--time-passes` | **(now)** report MLIR and LLVM pass timings |
 | `--print=ir-stats\|layout`, `--remarks=inline,…` | further introspection and optimizer remarks |
 | `-C intl-locales=all\|LOCALES` | **(now)** select a prepared service data profile for the Linux x86-64 ICU provider. The default is `en-US` for fixed en-US paths and `all` for dynamically selected locales. See [provider setup](building.md#icu-oracle-data). |

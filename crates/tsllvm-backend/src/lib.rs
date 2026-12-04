@@ -129,6 +129,8 @@ pub struct CompileOptions {
     pub arguments: Vec<String>,
     pub verbose: bool,
     pub print_passes: bool,
+    /// Report what LLVM did to each runtime call site (`--print specialization`).
+    pub print_specialization: bool,
     pub time_passes: bool,
     pub sections: bool,
     pub keep_builtins: bool,
@@ -333,6 +335,7 @@ pub fn compile_timed_with_providers(
         flags: [
             (opts.verbose, flag::Verbose),
             (opts.print_passes, flag::PrintPasses),
+            (opts.print_specialization, flag::PrintSpecialization),
             (opts.time_passes, flag::TimePasses),
             (opts.sections, flag::Sections),
             (

@@ -42,6 +42,7 @@ pub fn compile(
             cpp.join("LlvmPipeline.cpp"),
             cpp.join("Emission.cpp"),
             cpp.join("RuntimeImport.cpp"),
+            cpp.join("SpecializationCensus.cpp"),
         ]);
     for flag in llvm.cxxflags.split_whitespace() {
         // Keep language, ABI and macro flags; cc chooses optimization and

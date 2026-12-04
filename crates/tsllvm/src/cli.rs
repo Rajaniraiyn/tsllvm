@@ -220,6 +220,7 @@ pub struct Completions {
 pub enum Report {
     Passes,
     Size,
+    Specialization,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -713,6 +714,7 @@ impl Native {
         codegen.pipeline = self.pipeline.clone();
         codegen.arguments = self.downstream.clone();
         codegen.print_passes = self.print.contains(&Report::Passes);
+        codegen.print_specialization = self.print.contains(&Report::Specialization);
         codegen.time_passes = self.time_passes;
         codegen.verbose = self.verbose;
         codegen.sections = self.gc_sections;

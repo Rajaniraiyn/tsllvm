@@ -456,3 +456,124 @@ global adds data and code to measure nothing. The prototype is not merged.
 The 6% lying-hint bound carries the guarantee instead. Revisit the counter if
 a guard family ever has a miss path slower than the erased code, for
 example a deoptimizing or cloned loop guard.
+
+## Specialization census
+
+[#1054](https://github.com/Rajaniraiyn/tsllvm/issues/1054) asks what LLVM already does to the program's runtime calls before a general specializer is designed. `--print specialization` answers that (`crates/tsllvm-backend/cpp/SpecializationCensus.cpp`):
+
+- Before the runtime is linked, it numbers every call in the lowered program.
+- During the O2 pipeline, it collects optimization remarks.
+- After optimization, it classifies each site:
+  - **inlined**: no copy survives, and the callee was inlined;
+  - **removed**: no copy survives and the callee was never inlined, so the call was folded or was dead;
+  - **cold**: every surviving copy sits behind an edge taken less than 1% of the time, which means a guard miss or an exception path;
+  - **general**: anything else, with the blocker: indirect, no body, `noinline`, or the inliner's own reason.
+
+`scripts/specialization-census.ts` compiles, without running, every `bench/` workload, the real-world corpus and the project survey. The bespoke paths these numbers are set against are in the [inventory](specialization-inventory.md).
+
+Run: main `036b471c6` plus the census, [run 47344986323](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47344986323), GitHub-hosted ubuntu-24.04, NaN-box, -O2. Survey projects that stop at a compile-time diagnostic (the known blockers in [project-survey.md](project-survey.md)) report nothing.
+
+| Set | Compiled | Sites | Inlined | Removed | Cold path | General |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| bench | 40/40 | 6088 | 5133 (84.3%) | 83 (1.4%) | 10 (0.2%) | 862 (14.2%) |
+| corpus | 28/30 | 57614 | 50726 (88.0%) | 484 (0.8%) | 104 (0.2%) | 6300 (10.9%) |
+| survey | 17/45 | 389760 | 333712 (85.6%) | 4359 (1.1%) | 1397 (0.4%) | 50292 (12.9%) |
+| all | 85/115 | 453462 | 389571 (85.9%) | 4926 (1.1%) | 1511 (0.3%) | 57454 (12.7%) |
+
+| Blocker | Sites | Share |
+| --- | ---: | ---: |
+| inliner: TooCostly | 51170 | 89.1% |
+| noinline | 5600 | 9.7% |
+| noinline (cold) | 684 | 1.2% |
+
+The `TooCostly` share covers two cases:
+
+- **Large callees.** These are inline caches and generic lookups: `object_get_literal` (77 instructions), `object_get` (144), `construct`, `array_method` and `regexp_push`.
+- **Small callees in callers that have used their budget.** `tsllvm_rt_truthy` (23 instructions) and `stack_leave` (27) are general at about 5,000 and 4,400 sites. Nearly all of these are in large module-scope functions of survey bundles.
+
+All `noinline` sites are the stack guard. Indirect calls and bodyless declarations are not a blocker class at the call sites the program makes: they appear only after inlining (below).
+
+Entry points by sites (top 16):
+
+| Entry point | Programs | Sites | Inlined | Removed | Cold | General | Size | Memory | Main blocker |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- | --- |
+| `tsllvm_rt_truthy` | 51 | 53968 | 48794 | 0 | 150 | 5024 | 23 | read | inliner: TooCostly (5024) |
+| `tsllvm_rt_string_lit` | 69 | 47038 | 47038 | 0 | 0 | 0 | 10 | – | – |
+| `tsllvm_rt_stack_leave` | 38 | 46776 | 42087 | 0 | 270 | 4419 | 27 | any | inliner: TooCostly (4419) |
+| `tsllvm_rt_binary_sne` | 33 | 36623 | 36623 | 0 | 0 | 0 | 3 | – | – |
+| `tsllvm_rt_stack_enter_with_receiver` | 30 | 35611 | 35611 | 0 | 0 | 0 | 32 | – | – |
+| `tsllvm_rt_object_get_literal` | 62 | 25056 | 99 | 29 | 23 | 24905 | 77 | any | inliner: TooCostly (24905) |
+| `tsllvm_rt_regexp_get` | 17 | 18156 | 18156 | 0 | 0 | 0 | 5 | read | – |
+| `tsllvm_rt_check_init` | 72 | 17849 | 17849 | 0 | 0 | 0 | 6 | – | – |
+| `tsllvm_rt_regexp_character` | 18 | 12595 | 12595 | 0 | 0 | 0 | 32 | any | – |
+| `tsllvm_rt_invoke_inline` | 64 | 11478 | 11478 | 0 | 0 | 0 | 13 | – | – |
+| `tsllvm_rt_stack_enter` | 38 | 11165 | 11165 | 0 | 0 | 0 | 30 | – | – |
+| `tsllvm_rt_regexp_set` | 17 | 10913 | 10913 | 0 | 0 | 0 | 5 | any | – |
+| `tsllvm_rt_capture_set_ref` | 33 | 8960 | 8960 | 0 | 0 | 0 | 15 | – | – |
+| `tsllvm_rt_capture_ref` | 33 | 8959 | 8959 | 0 | 0 | 0 | 15 | – | – |
+| `tsllvm_rt_object_define` | 43 | 7175 | 7134 | 0 | 0 | 41 | 13 | any | inliner: TooCostly (41) |
+| `tsllvm_rt_array_append` | 35 | 6212 | 6128 | 0 | 0 | 84 | 12 | any | inliner: TooCostly (84) |
+
+Calls that inlined runtime bodies leave in program code on hot paths (top 10):
+
+| Callee | Calls | Memory |
+| --- | ---: | --- |
+| `str_from_wtf8` | 44980 | any |
+| `(indirect)` | 11109 | – |
+| `define_own_or_throw` | 6762 | any |
+| `init_intrinsics` | 6186 | any |
+| `element_define` | 6105 | any |
+| `range_error` | 4124 | any |
+| `strict_eq` | 3773 | read |
+| `rx_character_class` | 3191 | any |
+| `getenv` | 2910 | read |
+| `tsllvm_rt_realm_global` | 2837 | any |
+| `new_box` | 2457 | any |
+| `tsllvm_rt_object_get` | 2149 | any |
+
+These are what stop LLVM after inlining:
+
+- `str_from_wtf8` is the lazy materialization inside `tsllvm_rt_string_lit`.
+- `init_intrinsics` and `tsllvm_rt_realm_global` are lazy realm initialization on the lookup path.
+- `(indirect)` is calls through `fn->code`.
+- `getenv` is the string-buffer switch on `str_concat`.
+
+Almost all of them have inferred memory effects `any`. So LICM and GVN cannot move loads across them:
+
+Optimization remarks in program functions, all sets:
+
+| Pass | Applied | Missed | Analysis |
+| --- | ---: | ---: | ---: |
+| gvn | 32178 | 2238988 | 0 |
+| inline | 425655 | 362043 | 0 |
+| licm | 62637 | 244215 | 0 |
+| slp-vectorizer | 72 | 141519 | 0 |
+| dfa-jump-threading | 2 | 35569 | 11863 |
+| inline-cost | 0 | 9445 | 0 |
+| TTI | 7498 | 0 | 0 |
+| loop-vectorize | 1 | 4295 | 53159 |
+| loop-interchange | 0 | 3239 | 0 |
+| loop-unroll | 814 | 0 | 0 |
+| deadargelim | 530 | 0 | 0 |
+| tailcallelim | 71 | 0 | 0 |
+| loop-delete | 1 | 0 | 0 |
+
+Loop vectorizer reasons (top 8):
+
+| Reason | Count |
+| --- | ---: |
+| CantVectorizeLibcall: loop not vectorized: call instruction cannot be vectorized | 35404 |
+| MissedDetails: loop not vectorized | 4273 |
+| NonReductionValueUsedOutsideLoop: loop not vectorized: value that could not be identified as reduction is used outside the loop | 3893 |
+| CantComputeNumberOfIterations: loop not vectorized: could not determine number of loop iterations | 3317 |
+| NoInductionVariable: loop not vectorized: loop induction variable could not be identified | 2802 |
+| UnknownLatchExitCountEarlyExitLoop: loop not vectorized: Cannot vectorize early exit loop | 2129 |
+| NoCFGForSelect: loop not vectorized: Control flow cannot be substituted for a select | 1715 |
+| EarlyExitTooManySuccessors: loop not vectorized: Incorrect number of successors from early exiting block | 1279 |
+
+The pipeline is the LLVM 23 O2 per-module pipeline over the linked module.
+
+- **Function specialization** is enabled inside IPSCCP but makes no clones on any benchmark. `-Xllvm -force-specialization` produces about 20,000 clones on Octane Richards, so the pass runs and its profitability thresholds reject our candidates.
+- **GlobalOpt's static-constructor evaluator** never runs. The program has no `llvm.global_ctors`, because module initialization runs from `main`.
+- **Loop vectorization** applied once in the whole set: the `Float64Array` fill in `typed-array-counted`. The sum in the same workload is rejected because its FP reduction cannot be reordered. That is correct for JavaScript.
+- **SLP vectorization** formed 72 trees and judged most candidates not beneficial.
