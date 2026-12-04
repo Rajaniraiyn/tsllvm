@@ -14,7 +14,7 @@ mod source_inspection;
 
 pub use source_inspection::{SourceViews, inspect};
 
-use diagnostics::LineIndex;
+use diagnostics::{LineIndex, first_label_span};
 use oxc_allocator::Allocator;
 use oxc_parser::ParserReturn;
 use oxc_semantic::SemanticBuilderReturn;
@@ -66,21 +66,16 @@ pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
     let mut errors: Vec<String> = parsed
         .diagnostics
         .iter()
-        .map(|e| {
-            render(
-                e.labels.first().map_or(0, |label| label.offset()),
-                &e.to_string(),
-            )
-        })
+        .map(|e| render(first_label_span(&e.labels).start, &e.to_string()))
         .collect();
     if !parsed.fatal_error {
         let semantic = analyze(&parsed);
-        errors.extend(semantic.diagnostics.iter().map(|e| {
-            render(
-                e.labels.first().map_or(0, |label| label.offset()),
-                &e.to_string(),
-            )
-        }));
+        errors.extend(
+            semantic
+                .diagnostics
+                .iter()
+                .map(|e| render(first_label_span(&e.labels).start, &e.to_string())),
+        );
     }
     ParseOutcome {
         ok: errors.is_empty() && !parsed.fatal_error,
@@ -192,7 +187,7 @@ fn validate_parsed<'a>(
     let mut errors: Vec<String> = parsed
         .diagnostics
         .iter()
-        .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string()))
+        .map(|e| at(first_label_span(&e.labels).start, &e.to_string()))
         .collect();
     if parsed.fatal_error || !errors.is_empty() {
         return Err(errors);
@@ -202,7 +197,7 @@ fn validate_parsed<'a>(
         semantic
             .diagnostics
             .iter()
-            .map(|e| at(e.labels.first().map_or(0, |l| l.offset()), &e.to_string())),
+            .map(|e| at(first_label_span(&e.labels).start, &e.to_string())),
     );
     if errors.is_empty() {
         Ok(semantic)

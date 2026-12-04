@@ -472,9 +472,7 @@ impl FnGen<'_, '_, '_> {
                 .is_some_and(|syntax| syntax.allows(message, start))
         };
         for diagnostic in &parsed.diagnostics {
-            let token = diagnostic.labels.first().map_or(Span::default(), |label| {
-                Span::new(label.offset(), label.offset() + label.len())
-            });
+            let token = crate::diagnostics::first_label_span(&diagnostic.labels);
             let message = diagnostic.to_string();
             if !allowed(&message, token.start) {
                 return self.eval_syntax_error(
@@ -495,9 +493,7 @@ impl FnGen<'_, '_, '_> {
         }
         let semantic = crate::parse::analyze(&parsed);
         for diagnostic in &semantic.diagnostics {
-            let token = diagnostic.labels.first().map_or(Span::default(), |label| {
-                Span::new(label.offset(), label.offset() + label.len())
-            });
+            let token = crate::diagnostics::first_label_span(&diagnostic.labels);
             let message = diagnostic.to_string();
             if !allowed(&message, token.start) {
                 let context = if let [first, second] = diagnostic.labels.as_slice()

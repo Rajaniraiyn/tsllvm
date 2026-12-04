@@ -1,5 +1,10 @@
-use oxc_span::Span;
+use oxc_span::{LabeledSpan, Span};
 use std::path::Path;
+
+/// The span of a diagnostic's first label, or an empty span at offset 0.
+pub(crate) fn first_label_span(labels: &[LabeledSpan]) -> Span {
+    labels.first().map_or(Span::default(), LabeledSpan::span)
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct CompileError {
