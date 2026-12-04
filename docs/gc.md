@@ -134,7 +134,12 @@ on the native stack.
 The generated program entry can poll at an allocating natural loop header.
 The compiler also polls at allocating function entries and loop headers
 when it sees every incoming call and can publish the caller's live roots
-across each call. Coverage must hold transitively through the call graph.
+across each call. A loop or function allocates if it contains an
+allocating operation, a call to an unknown callee, string concatenation or
+conversion, or a direct call to a function that allocates. Module bodies
+and their generated loaders are closed, so a loop in module code can poll.
+A per-iteration binding cell carried by a loop block argument is published
+as a raw root. Coverage must hold transitively through the call graph.
 MLIR liveness supplies boxed SSA values, local binding contents and known
 raw owners. The caller publishes only values live across the call and
 removes them when the call returns, including a return carrying an
@@ -174,7 +179,7 @@ managed referent is reclaimed. A raw address is a scalar. Users of borrowed
 foreign views and exported addresses keep the corresponding native storage
 valid for the duration of use. [Node library ownership and callback lifetime](https://nodejs.org/download/release/v26.13.1/docs/api/ffi.html#libraryclose) · [Node DynamicLibrary destructor](https://github.com/nodejs/node/blob/v26.13.1/src/node_ffi.cc#L57-L111)
 
-Page growth and owned binary, array, class, collection and Promise delivery storage contribute to the next collection interval. Collection starts with an 8 MiB allocation budget. After each collection, the new budget is twice the sum of retained heap slots and tracked native storage, with an 8 MiB floor. Native reactions and their exclusively owned delivery records charge allocation once. The marker counts them through the pending Promise or the ready queue, whichever owns them at the safepoint. A borrowed module record or a separately managed target uses its own lifetime. Ordered tables charge new entries and bucket growth, and registries charge new cells. The marker counts reachable table buffers and registry cells before weak entries are cleared. Set `TSLLVM_GC_STRESS=1` to collect at every eligible boundary, `TSLLVM_DISABLE_GC=1` to disable this scheduling, and `TSLLVM_GC_STATS=1` to report collections, arena and live bytes, pause time and peak RSS.
+Page growth and owned binary, array, class, collection and Promise delivery storage contribute to the next collection interval. Collection starts with an 8 MiB allocation budget. After each collection, the new budget is twice the sum of retained heap slots and tracked native storage, with an 8 MiB floor. Native reactions and their exclusively owned delivery records charge allocation once. The marker counts them through the pending Promise or the ready queue, whichever owns them at the safepoint. A borrowed module record or a separately managed target uses its own lifetime. Ordered tables charge new entries and bucket growth, and registries charge new cells. The marker counts reachable table buffers and registry cells before weak entries are cleared. Set `TSLLVM_GC_STRESS=1` to collect at every eligible boundary, `TSLLVM_DISABLE_GC=1` to disable this scheduling, and `TSLLVM_GC_STATS=1` to report collections, arena and live bytes, pause time and peak RSS. In an executable that allocates, the report adds a `detail` line (collection enabled, root table present, opaque allocations, pages, arena bytes, polls that collected, host boundary checks, current debt) and slot bytes by layout id: every occupied slot, then the slots reachable from published roots at exit. No collecting polls with a peak arena far above live bytes means no safepoint ran while the program allocated; occupied bytes far above reachable bytes mean something outside the roots retains storage.
 
 NaN-box scanning has to accept the heap tags and decode the low 48 bits while excluding small BigInts and immediates. Both encodings also use raw pointers in specialized slots. JSC's boxed references are raw addresses in the pointer range. Its low immediates, small BigInts, and offset doubles are excluded by the layout. For conservative words, heap membership is the authority after decoding. Never dereference a candidate based on tag bits or address range alone.
 
