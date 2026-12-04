@@ -29,6 +29,10 @@ static void heap_begin_host_collection(void) {
   heap_collection_enabled =
       heap_program_roots() && !getenv("TSLLVM_DISABLE_GC");
   heap_report_stats = getenv("TSLLVM_GC_STATS") != NULL;
+  if (heap_report_stats) {
+    static size_t layouts[2][HEAP_LAYOUT_LIMIT];
+    heap_layout_stats = layouts;
+  }
   if (heap_collection_enabled)
     heap_collection_stress = getenv("TSLLVM_GC_STRESS") != NULL;
 #endif
@@ -87,11 +91,7 @@ RT_COLD_PATH void tsllvm_rt_heap_poll(const uint64_t *slots, uint64_t boxed,
   tsllvm_rt_heap_pop_frame(&roots);
 }
 
-#ifndef TSLLVM_PUBLISHED_HEAP_ROOTS
-static void heap_report_occupancy(void) {}
-#else
-enum { HEAP_LAYOUT_LIMIT = HEAP_STACK_SNAPSHOT + 1 };
-
+#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
 static void heap_report_layouts(const char *label, const size_t *bytes) {
   fprintf(stderr, "tsllvm gc %s", label);
   for (unsigned layout = 0; layout < HEAP_LAYOUT_LIMIT; ++layout)
@@ -99,44 +99,10 @@ static void heap_report_layouts(const char *label, const size_t *bytes) {
       fprintf(stderr, " %u=%zu", layout, bytes[layout]);
   fputc('\n', stderr);
 }
-
-// Slot bytes by layout id (the tsheap_layout order): every occupied slot,
-// then the slots reachable from the published roots at exit. Occupied bytes
-// far above reachable bytes mean collection did not run; close values mean
-// something still references the garbage.
-static void heap_report_occupancy(void) {
-  size_t occupied[HEAP_LAYOUT_LIMIT] = {0}, reachable[HEAP_LAYOUT_LIMIT] = {0};
-  size_t pages = 0;
-  for (tsheap_page *page = heap_pages; page; page = page->next, ++pages)
-    for (size_t slot = 0; slot < page->used; ++slot) {
-      unsigned layout = page->layouts[slot] & ~HEAP_MARKED;
-      if (layout != HEAP_FREE && layout < HEAP_LAYOUT_LIMIT)
-        occupied[layout] += page->stride;
-    }
-  tsheap_marker marker = {.index = heap_index()};
-  heap_mark_roots(&marker);
-  heap_mark_closure(&marker);
-  for (size_t i = 0; i < marker.count; ++i) {
-    unsigned layout = *heap_slot_layout(marker.work[i]) & ~HEAP_MARKED;
-    if (layout < HEAP_LAYOUT_LIMIT)
-      reachable[layout] += marker.work[i].page->stride;
-  }
-  heap_mark_dispose(&marker, true);
-  fprintf(stderr,
-          "tsllvm gc detail enabled=%d root_table=%d opaque=%d pages=%zu "
-          "arena_bytes=%zu due_polls=%zu boundary_checks=%zu debt=%zu\n",
-          heap_collection_enabled, heap_program_roots() != NULL,
-          heap_has_opaque_allocations, pages, heap_span_bytes, heap_due_polls,
-          heap_boundary_checks, heap_allocation_debt);
-  heap_report_layouts("occupied", occupied);
-  heap_report_layouts("reachable", reachable);
-}
 #endif
 
 static void heap_report_host_collection(void) {
 #ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
-  if (!heap_collection_started)
-    heap_begin_host_collection();
   if (!heap_report_stats)
     return;
   heap_report_stats = false;
@@ -152,7 +118,15 @@ static void heap_report_host_collection(void) {
           "pause_ns=%llu maxrss_kib=%ld\n",
           heap_collections, heap_last_live_bytes, heap_peak_span_bytes,
           (unsigned long long)heap_pause_ns, peak_rss_kib);
-  if (heap_occupancy_report)
-    heap_occupancy_report();
+  fprintf(stderr,
+          "tsllvm gc detail enabled=%d root_table=%d opaque=%d "
+          "arena_bytes=%zu due_polls=%zu boundary_checks=%zu debt=%zu\n",
+          heap_collection_enabled, heap_program_roots() != NULL,
+          heap_has_opaque_allocations, heap_span_bytes, heap_due_polls,
+          heap_boundary_checks, heap_allocation_debt);
+  if (heap_collections) {
+    heap_report_layouts("occupied", heap_layout_stats[0]);
+    heap_report_layouts("marked", heap_layout_stats[1]);
+  }
 #endif
 }

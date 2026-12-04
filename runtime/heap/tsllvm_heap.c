@@ -121,10 +121,6 @@ static __attribute__((alloc_size(1))) void *heap_alloc_external(size_t bytes) {
 }
 
 static void heap_begin_host_collection(void);
-// TSLLVM_GC_STATS detail. Set by the first page so an executable that never
-// allocates does not link the marker for it.
-static void heap_report_occupancy(void);
-static void (*heap_occupancy_report)(void);
 static void heap_collect_at_host_boundary(void);
 static void heap_report_host_collection(void);
 
@@ -165,7 +161,6 @@ static RT_COLD tsheap_page *heap_new_page(size_t stride, size_t capacity) {
                         .layouts = payload + bytes};
 #endif
   heap_pages = page;
-  heap_occupancy_report = heap_report_occupancy;
 #ifdef TSLLVM_HEAP_CENSUS
   page->census_slots = xcalloc(capacity, sizeof *page->census_slots);
 #endif
