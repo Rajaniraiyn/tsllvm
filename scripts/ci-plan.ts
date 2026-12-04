@@ -97,7 +97,7 @@ export function planCI({
         }
       } else if (/^(?:tests\/filecheck|crates\/tsllvm-backend\/tests\/mlir)\//.test(path)) {
         selected.add("filecheck");
-      } else if (path.startsWith("bench/") || path === "scripts/bench.ts") {
+      } else if (path.startsWith("bench/") || path === "scripts/bench.ts" || path === "scripts/typed-bench.ts") {
         selected.add("bench");
       } else {
         checks.forEach((job) => selected.add(job));

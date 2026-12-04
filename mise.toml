@@ -249,6 +249,10 @@ description = "Benchmark both value encodings against Node.js and Node.js --jitl
 depends = ["build"]
 run = "node scripts/bench.ts"
 
+[tasks."bench:typed-check"]
+description = "Check that each typed benchmark strips to its pinned JavaScript"
+run = "node scripts/typed-bench.ts"
+
 [tasks."bench:lto"]
 extends = "llvm"
 description = "Compare deployment-unit LLVM pipelines on Linux"

@@ -334,7 +334,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | `conformance/corpus.txt` | Compatibility, including a full corpus comparison against Node |
 | `tests/e2e/` | Difftest and FileCheck if a RUN command uses the fixture or its package. Executable size probes also run compatibility. |
 | `tests/filecheck/` or `crates/tsllvm-backend/tests/mlir/` | FileCheck, plus any focused coverage selected by the fixture path |
-| `bench/` or `scripts/bench.ts` | Benchmark suite |
+| `bench/`, `scripts/bench.ts` or `scripts/typed-bench.ts` | Benchmark suite |
 | Compiler, runtime, build configuration, workflows, and other paths | All checks |
 | RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants with the pinned Intl provider |
 | Atomics implementation and fixtures | The normal path checks plus all `built-ins/Atomics/` execution variants with the pinned Intl provider |
@@ -538,6 +538,11 @@ The report includes startup, compile wall time, executable size and checksums.
 Use `-C hot-cold-splitting=on` to compare LLVM's cold-region outlining with
 the default pipeline. The pass runs after the main optimizer at `-O1` and
 higher, including `-Os` and `-Oz`.
+`bench/typed/` holds annotated TypeScript copies of `bench/class-layout.js`
+and the pinned Octane Richards and DeltaBlue sources. They add types only.
+`mise run bench:typed-check`, which `mise run bench` also runs first, strips
+each copy with Node's `module.stripTypeScriptTypes` and fails unless the
+result equals the JavaScript after whitespace normalization.
 Set `TSLLVM_DISABLE_INT32_SWITCH=1` when compiling to compare literal int32
 switch dispatch with the general strict-equality search.
 Benchmarks with a same-name `.c` file also report a C reference built at
