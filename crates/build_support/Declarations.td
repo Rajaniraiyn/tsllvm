@@ -21,6 +21,7 @@ CONSOLE_METHOD(GROUP, Group, group)
 CONSOLE_METHOD(GROUP_END, GroupEnd, groupEnd)
 CONSOLE_METHOD(COUNT, Count, count)
 CONSOLE_METHOD(COUNT_RESET, CountReset, countReset)
+CONSOLE_METHOD(DIR, Dir, dir)
 #undef CONSOLE_METHOD
 }]>;
 
@@ -358,7 +359,7 @@ BUILTIN_MODULE_PATH(path_win32, load_node_path_win32, PropertyAlias, "path/win32
 BUILTIN_MODULE_PATH(dns_promises, load_node_dns_promises, LazyDispatcher, "dns/promises")
 BUILTIN_MODULE(tty, load_node_tty, Default)
 BUILTIN_MODULE(perf_hooks, load_node_perf_hooks, Default)
-BUILTIN_EXPORTS(console, "log", "info", "debug", "warn", "error", "assert", "count", "countReset", "group", "groupEnd", "groupCollapsed")
+BUILTIN_EXPORTS(console, "log", "info", "debug", "warn", "error", "assert", "count", "countReset", "group", "groupEnd", "groupCollapsed", "dir")
 BUILTIN_EXPORTS(module, "syncBuiltinESMExports")
 BUILTIN_EXPORTS(process, "exitCode", "exit", "nextTick", "argv", "argv0", "execPath", "env", "pid", "arch", "platform", "cwd", "hrtime", "stdout", "stderr")
 BUILTIN_EXPORTS(timers, "setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "setInterval", "clearInterval")
@@ -640,6 +641,7 @@ CONSOLE(groupCollapsed, GROUP, All, WriteStreamAndState, PrimitiveLine)
 CONSOLE(groupEnd, GROUP_END, None, WriteState, Direct)
 CONSOLE(count, COUNT, First, ReadWriteStateAndStream, Direct)
 CONSOLE(countReset, COUNT_RESET, First, ReadWriteStateAndStream, Direct)
+CONSOLE(dir, DIR, All, WriteStream, Direct)
 
 // Realm properties whose values exist before the constructors are installed.
 REALM_VALUE(globalThis, global, WRITABLE | CONFIGURABLE)
