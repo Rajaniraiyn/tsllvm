@@ -609,3 +609,106 @@ Runtime functions that LLVM marks cold already go to the linker's unlikely text,
 A hidden test option, `-tsllvm-runtime-padding=N`, adds an uncalled runtime function of about N bytes ahead of both the warm and the cold runtime text. On deltablue, builds with N=16 and N=400 moved the first program function by 320 bytes, and none of the 138 `tsjs_*` functions changed its address modulo 64. The driver test `runtime_code_size_does_not_move_program_functions` checks the same property on `bench/typed/octane-deltablue.ts`.
 
 Not done here: ordering warm runtime functions by measured hotness. Without a profile, the compiler cannot tell which runtime functions are hot. Placing program code first makes that ordering independent of the program's offsets.
+
+## Library workload attribution (2026-12-04)
+
+[#1019](https://github.com/Rajaniraiyn/tsllvm/issues/1019). The survey's
+long-running drivers are slower than Node in steady state: at 10x, long-marked
+4.72 s against 0.36 s, long-lodash 11.11 s against 1.00 s, long-async 2.91 s
+against 0.99 s (CI `ci:survey`, single runs). The profiles below attribute
+the 1x runs.
+
+**Method.** The CI compiler artifact of main at `bfc949400` built each driver
+with `-g` (default `-O2`, NaN-box). No `perf` or `valgrind` was available, so an
+`LD_PRELOAD` sampler armed `ITIMER_PROF` at 0.5 ms of CPU time and recorded a
+`backtrace()` per sample; `llvm-symbolizer --inlining` resolved the compiled
+program and its LTO-inlined runtime, and `dladdr` resolved libc. Samples
+whose innermost frame is an unexported libc routine (`memcpy`, `memset`,
+`memcmp`) are charged to their first named caller. One run each on an Intel
+i7-13620H: long-async 521 samples, long-lodash 1,994, long-marked 981. Every
+sample resolved to a named function or to the anonymous pages of the runtime
+RegExp emitter.
+
+**Where the time is (innermost frame).**
+
+| Workload | Runtime C | libc | Compiled JS | Runtime-emitted RegExp code |
+| --- | ---: | ---: | ---: | ---: |
+| long-async | 71.8% | 20.7% | 6.7% | |
+| long-lodash | 62.2% | 14.2% | 22.5% | |
+| long-marked | 53.5% | 23.0% | 11.3% | 10.7% |
+
+**By cause.** Each sample goes to the innermost frame that names a cause;
+libc frames go to their caller.
+
+| Cause | long-async | long-lodash | long-marked |
+| --- | ---: | ---: | ---: |
+| RegExp matching (emitted code and its helpers) | | | 37.8% |
+| RegExp built-ins and pattern compilation | | | 6.7% |
+| Property lookup, definition and shape transitions | 25.9% | 36.6% | 24.8% |
+| Map/Set operations | 24.2% | 0.5% | 0.3% |
+| Collector (marking, sweeping, `madvise`) | 14.0% | 4.9% | 3.2% |
+| Allocation (`malloc`, heap pages) | 6.5% | 4.1% | 6.5% |
+| Promise jobs and async resumption | 12.3% | | |
+| Loose and strict equality | | 11.6% | 0.8% |
+| Number to string and other conversions | 2.1% | 8.4% | 2.0% |
+| Array element operations and sort | 2.7% | 6.1% | 2.1% |
+| Compiled JS (own code) | 6.7% | 22.5% | 10.1% |
+
+**Named causes, largest first.**
+
+1. *Array element stores into holes and at `length` take the string-keyed
+   path* (long-lodash, 21.4% inclusive in `assign_property`). lodash fills
+   `Array(n)` results (`arrayMap` 7.6%, `baseTimes` 3.1%, `baseMap` 2.4%) and
+   appends (`arrayPush` 2.8%, `Array.prototype.push` 3.9%).
+   `tsllvm_rt_object_set_number_key` only handles an existing dense element.
+   A hole or append falls to `assign_property`, which converts the index to a
+   string (`num_to_str` 4.4% self), looks it up through the prototype chain
+   (`own_index`/`dictionary_index` on the dictionary-mode `Array.prototype`)
+   and defines it.
+2. *RegExp backtracking snapshots copy the whole register file* (long-marked,
+   15.4%). Every `push` copies all capture, counter and lookaround registers
+   into the choice frame and every `pop` copies them back (`memcpy` 10.4%,
+   helpers 5.0%). marked's inline-text and autolink patterns have dozens of
+   registers. The runtime-emitted matcher also calls an out-of-line helper
+   for every register read and write (`get` 2.8%, `set` 1.8%).
+3. *`typeof x == "lit"` and `x != null` call generic loose equality*
+   (long-lodash, 11.6%). lodash's `isSymbol` and `isObjectLike` (run by every
+   `orderBy` comparison) build the `typeof` string, then `loose_eq` →
+   `strict_eq` → `memcmp`, since `"object"`, `"number"` and `"symbol"` all
+   have six units.
+4. *Ordered hash table rehashes on delete-insert churn* (long-async, 22.2%
+   inclusive in `collection_rehash`). A table rehashed in place when live
+   plus deleted buckets reached half the capacity. With 1,000 live entries in
+   2,048 buckets, every 24th insertion rebuilt the table.
+5. *Dictionary-mode prototype lookups and literal cache misses* (long-marked
+   7.0% `dictionary_index`, 8.8% under `get_literal_miss`; long-async 11.2%
+   in `own_index`). The remaining long-async property time is result-object
+   and promise-capability creation (`new_capability` 5.8%).
+
+Collector pauses are 3–14% at 1x and tracked by
+[#1042](https://github.com/Rajaniraiyn/tsllvm/issues/1042).
+
+**RegExp matcher against Node, per pattern.** A Node run of marked recorded
+every `RegExp.prototype.exec` call (pattern, flags, input, `lastIndex`) for
+150 documents: 75 patterns, 37,494 calls. A replay program constructs each
+pattern with `new RegExp` and times its calls 20 times; Node and the native
+build ran the same file. In total the native build took 726 ms and Node
+102 ms (7.2x). The replay includes result arrays, so it covers about 70% of
+long-marked's native time. Largest patterns:
+
+| Native | Node | Ratio | Calls | Pattern (prefix) |
+| ---: | ---: | ---: | ---: | --- |
+| 156.6 ms | 7.9 ms | 19.7x | 1,800 | inline text `^(?:[A-Za-z0-9.+-]+(?=@)\|…\|(`+\|~+\|[^`~])(?:(?=[`~])\|…` |
+| 52.0 ms | 1.7 ms | 31.1x | 1,800 | autolink `^(?:mailto:[A-Za-z0-9._+-]+@…\|xmpp:…` |
+| 44.6 ms | 18.5 ms | 2.4x | 600 | paragraph `^(?! {0,3}(?:[*+-]\|\d{1,9}[.)]) \|…` |
+| 32.2 ms | 2.0 ms | 16.1x | 2,100 | emphasis left delimiter `/^(?:\*+(?:((?!\*)(?!~)[\p{P}\p{S}])…/u` |
+| 28.6 ms | 2.1 ms | 13.4x | 3,135 | ` \|` sticky |
+| 25.7 ms | 1.6 ms | 15.9x | 750 | table header `^ *([^\n ].*)\n {0,3}((?:\| *)?:?-+:? *…` |
+| 22.3 ms | 6.1 ms | 3.7x | 1,950 | blank line `^(?:[ \t]*(?:\n\|$))+` |
+| 20.4 ms | 0.7 ms | 30.8x | 300 | link `\[(?:[^\[\]`]\|(?<a>`+)[^`]+\k<a>(?!`))*?\]\(…/g` |
+| 20.3 ms | 1.1 ms | 18.6x | 1,800 | escape test `[<>"']\|&(?!(#\d{1,7}\|#[Xx][a-fA-F0-9]{1,6}\|\w+);)` |
+
+Patterns with many capture, counter and lookaround registers and lazy or
+nested quantifiers are 15–31x slower. Unanchored scans (`[<>"']…`, `\|/g`)
+are 10–19x slower: the search loop calls the matcher at every start position
+and clears all registers each time, with no first-unit filter.
