@@ -16,6 +16,61 @@ void weightColdBranches(ModuleOp module, bool exceptions, bool guards) {
   });
 }
 
+void countGuardMisses(Runtime &rt, unsigned limit) {
+  if (!limit)
+    return;
+  ModuleOp module = rt.module;
+  MLIRContext *ctx = module.getContext();
+  SmallVector<cf::CondBranchOp> guards;
+  module.walk([&](cf::CondBranchOp branch) {
+    auto pair = branch.getCondition().getDefiningOp<dyn::NumberPairOp>();
+    if (pair && !(rt.numberOperand(pair, 0) && rt.numberOperand(pair, 1)))
+      guards.push_back(branch);
+  });
+  auto i8 = IntegerType::get(ctx, 8);
+  auto saturation = static_cast<int8_t>(std::min(limit, 127u));
+  unsigned site = 0;
+  for (cf::CondBranchOp branch : guards) {
+    Location loc = branch.getLoc();
+    OpBuilder top = OpBuilder::atBlockBegin(module.getBody());
+    auto counter = LLVM::GlobalOp::create(
+        top, loc, i8, /*isConstant=*/false, LLVM::Linkage::Private,
+        ("tsjs.guard_misses." + Twine(site++)).str(), top.getI8IntegerAttr(0),
+        /*alignment=*/1);
+
+    // Hit path: the guard holds only while this site has missed fewer than
+    // `limit` times. After that the site always takes the generic path.
+    OpBuilder b(branch);
+    Value bound =
+        LLVM::ConstantOp::create(b, loc, i8, b.getI8IntegerAttr(saturation));
+    Value count = LLVM::LoadOp::create(
+        b, loc, i8, LLVM::AddressOfOp::create(b, loc, counter));
+    Value live =
+        LLVM::ICmpOp::create(b, loc, LLVM::ICmpPredicate::ult, count, bound);
+    Value condition = LLVM::AndOp::create(b, loc, branch.getCondition(), live);
+    branch.getConditionMutable().set(condition);
+
+    // Miss path: count the miss on a new block on the false edge, saturating
+    // at `limit`.
+    Block *generic = branch.getFalseDest();
+    SmallVector<Value> operands(branch.getFalseDestOperands());
+    auto *miss = new Block();
+    generic->getParent()->getBlocks().insert(generic->getIterator(), miss);
+    OpBuilder m = OpBuilder::atBlockEnd(miss);
+    Value address = LLVM::AddressOfOp::create(m, loc, counter);
+    Value seen = LLVM::LoadOp::create(m, loc, i8, address);
+    Value one = LLVM::ConstantOp::create(m, loc, i8, m.getI8IntegerAttr(1));
+    Value below =
+        LLVM::ICmpOp::create(m, loc, LLVM::ICmpPredicate::ult, seen, bound);
+    Value next = LLVM::SelectOp::create(
+        m, loc, below, LLVM::AddOp::create(m, loc, seen, one), seen);
+    LLVM::StoreOp::create(m, loc, next, address);
+    cf::BranchOp::create(m, loc, generic, operands);
+    branch.getFalseDestOperandsMutable().clear();
+    branch->setSuccessor(miss, 1);
+  }
+}
+
 namespace {
 
 struct TypeHintLowering : RtPattern<dyn::TypeHintOp> {

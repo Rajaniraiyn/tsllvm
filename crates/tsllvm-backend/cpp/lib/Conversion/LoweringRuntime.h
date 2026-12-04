@@ -361,6 +361,9 @@ bool canElideArrayGuards(ModuleOp module);
 void prepareConsoleCalls(Runtime &rt, bool fold);
 /// Weight exception edges and guards as cold.
 void weightColdBranches(ModuleOp module, bool exceptions, bool guards);
+/// Prototype (#962): give each Number guard a saturating miss counter that
+/// sends the site to the generic path after `limit` misses. Zero disables it.
+void countGuardMisses(Runtime &rt, unsigned limit);
 /// Reuse data snapshots proven stable across their uses.
 void reuseStableOwnData(ModuleOp module);
 

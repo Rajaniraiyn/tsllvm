@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Measure startup-inclusive wall time in fresh processes, one at a time.
-// usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH] [--cc PATH] [--baseline-pipeline PIPELINE]
+// usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH] [--cc PATH] [--baseline-pipeline PIPELINE] [--guard-miss-limit N]
 
 import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -21,6 +21,8 @@ const { values: opts } = parseArgs({
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     cc: { type: "string", default: process.env.CC || "cc" },
     "baseline-pipeline": { type: "string" },
+    // Prototype (#962): also build typed workloads with a per-site guard miss counter.
+    "guard-miss-limit": { type: "string" },
   },
 });
 const runs = Number(opts.runs);
@@ -38,6 +40,9 @@ if (!files.length && !octane.length) throw new Error("no matching benchmarks");
 const encodings = ["nanbox", "jsc"] as const;
 const hintModes = ["nanbox+hints", "jsc+hints"] as const;
 const wrongHintModes = ["nanbox+wrong-hints", "jsc+wrong-hints"] as const;
+const countedModes = ["nanbox+counted-hints", "jsc+counted-hints"] as const;
+const countedWrongModes = ["nanbox+counted-wrong-hints", "jsc+counted-wrong-hints"] as const;
+const guardMissLimit = opts["guard-miss-limit"] ? Number(opts["guard-miss-limit"]) : undefined;
 const baseModes = [...encodings, "node", "node --jitless"] as const;
 const predictionOffModes = ["nanbox+layout-off", "jsc+layout-off"] as const;
 const collectionLinearOffModes = ["nanbox+collection-linear-off", "jsc+collection-linear-off"] as const;
@@ -47,7 +52,7 @@ const scalarDecimalModes = ["nanbox+decimal-scalar", "jsc+decimal-scalar"] as co
 const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
 const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
 const baselinePipeline = opts["baseline-pipeline"] || undefined;
-type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof projectionOffModes | typeof scalarDecimalModes | typeof baselineModes | typeof comparisonModes)[number];
+type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof countedModes | typeof countedWrongModes | typeof projectionOffModes | typeof scalarDecimalModes | typeof baselineModes | typeof comparisonModes)[number];
 type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes | typeof collectionLinearOffModes | typeof byteSearchOffModes)[number] | "c";
 
 async function measure(command: string[], timeoutMs: number, hints = "off", options?: NodeJS.ProcessEnv) {
@@ -155,6 +160,10 @@ async function benchmark(file: string, index: number, typed?: string) {
     modes.push(...wrongHintModes);
     nativeModes.push(...wrongHintModes);
   }
+  if ((annotationHints || typed) && guardMissLimit) {
+    modes.push(...countedModes, ...countedWrongModes);
+    nativeModes.push(...countedModes, ...countedWrongModes);
+  }
   const forcedMissModes: NativeMode[] = [];
   if (annotationHints) {
     forcedMissModes.push(...encodings, ...hintModes, ...wrongHintModes);
@@ -191,8 +200,8 @@ async function benchmark(file: string, index: number, typed?: string) {
   // Alternate build order across workloads to balance startup and cache effects.
   for (const mode of index % 2 ? nativeModes.toReversed() : nativeModes) {
     const encoding = mode.startsWith("nanbox") ? "nanbox" : "jsc";
-    const hints = mode.endsWith("+wrong-hints") ? "lie"
-      : mode.endsWith("+hints") ? (annotationHints ? "ast" : "on") : "off";
+    const hints = mode.endsWith("wrong-hints") ? "lie"
+      : mode.endsWith("hints") ? (annotationHints ? "ast" : "on") : "off";
     const input = annotationHints && mode === encoding ? nodeSource
       : typed && hints !== "off" ? typed : source;
     const exe = join(work, `${mode}.out`);
@@ -205,6 +214,12 @@ async function benchmark(file: string, index: number, typed?: string) {
     }
     const cmd = [compiler, "build", input, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];
     if (mode.endsWith("+projection-off")) cmd.push("-C", "stable-own-data=off");
+    let guardSites: number | undefined;
+    if (mode.includes("+counted-")) {
+      cmd.push("-Xllvm", `-tsllvm-guard-miss-limit=${guardMissLimit}`);
+      const { stdout: ir } = await measure([...cmd.filter((arg) => arg !== exe && arg !== "-o"), "--emit=mlir-llvm", "-o", "-"], 60_000, hints);
+      guardSites = [...ir.toString().matchAll(/llvm\.mlir\.global private @"?tsjs\.guard_misses\./g)].length;
+    }
     if (mode.endsWith("+decimal-scalar")) cmd.push("-Xllvm", "-tsllvm-decimal-parser=scalar");
     if (baselinePipeline && mode.endsWith("+baseline")) cmd.push("--pipeline", baselinePipeline);
     if (mode.endsWith("+baseline") || mode.endsWith("+comparison")) cmd.push("-C", "keep-builtins=all");
@@ -213,7 +228,7 @@ async function benchmark(file: string, index: number, typed?: string) {
       180_000,
       hints,
     );
-    builds.push({ mode, encoding, hints, compileMs, binaryBytes: statSync(exe).size });
+    builds.push({ mode, encoding, hints, compileMs, binaryBytes: statSync(exe).size, guardSites });
     commands.set(mode, [exe]);
   }
 
@@ -409,6 +424,22 @@ const markdown = [
       pct(row.annotatedBound), `${row.erasedBytes} / ${row.annotatedBytes} (${pct(row.growth)})`,
       row.failures.length ? `**fail**: ${row.failures.join("; ")}` : "pass",
     ].join(" | ")} |`),
+  ] : []),
+  ...(guardMissLimit ? [
+    "",
+    `Guard miss counter prototype (limit ${guardMissLimit}): the same annotated and wrong-hint builds with a saturating per-site counter on each Number guard.`,
+    "",
+    "| Workload | Encoding | Guard sites | Annotated (ms) | Annotated + counter (ms) | Wrong hints (ms) | Wrong hints + counter (ms) | Erased p95 spread |",
+    "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+    ...results.filter(({ typed }) => typed).flatMap(({ name, timings, builds }) => encodings.map((encoding, i) => {
+      const median = (mode: NativeMode) => timings.find((sample) => sample.mode === mode)!.medianMs;
+      const erased = timings.find((sample) => sample.mode === encoding)!;
+      const versus = (mode: NativeMode, base: NativeMode) => `${fmt(median(mode))} (${pct(median(mode) / median(base) - 1)})`;
+      const sites = builds.find((build) => build.mode === countedModes[i])!.guardSites;
+      return `| ${[name, encoding, sites, fmt(median(hintModes[i]!)), versus(countedModes[i]!, hintModes[i]!),
+        fmt(median(wrongHintModes[i]!)), versus(countedWrongModes[i]!, wrongHintModes[i]!),
+        pct((erased.p95Ms - erased.medianMs) / erased.medianMs)].join(" | ")} |`;
+    })),
   ] : []),
   ...results.filter(({ forcedMissTimings, typed }) => !forcedMissTimings.length && !typed).flatMap(({ name, timings, builds }) => {
     const hinted = timings.filter(({ mode }) => mode.endsWith("+hints"));

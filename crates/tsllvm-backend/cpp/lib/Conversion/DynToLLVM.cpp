@@ -38,6 +38,7 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/ADT/TypeSwitch.h"
 #include "llvm/IR/DataLayout.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Error.h"
 #include "llvm/TargetParser/Host.h"
 #include "llvm/TargetParser/Triple.h"
@@ -57,6 +58,12 @@ namespace tsllvm {
 } // namespace tsllvm
 
 namespace tsllvm::lowering {
+
+// Prototype for #962: measure a per-site guard miss counter.
+static llvm::cl::opt<unsigned> guardMissLimit(
+    "tsllvm-guard-miss-limit", llvm::cl::init(0),
+    llvm::cl::desc("Send a Number guard site to its generic path after this "
+                   "many misses (0 disables the counter)"));
 
 // Analyses and rewrites on the dyn module that run before conversion.
 #include "BindingFields.inc"
@@ -246,6 +253,7 @@ struct DynToLLVMPass : tsllvm::impl::DynToLLVMBase<DynToLLVMPass> {
     weightColdBranches(module, rt.options.exceptionBranchWeights,
                        rt.options.coldPathWeights &&
                            !rt.options.forceIntrinsicMiss);
+    countGuardMisses(rt, guardMissLimit.getValue());
     if (options.heapCensus)
       module.walk([&](Operation *op) {
         if (isa<dyn::ObjectNewOp, dyn::ArrayNewOp>(op))
