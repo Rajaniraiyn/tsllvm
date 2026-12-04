@@ -595,7 +595,7 @@ Local paired runs (i7-13620H, 25 rounds, deltablue NaN-box, annotated against er
 Two choices were considered:
 
 - **Align every function to 64 bytes.** This held the offsets, at a cost of about 45 KB (+0.5%) on deltablue.
-- **Place program text first.** The backend tags runtime and provider functions before linking the program in. Just before code generation it moves them behind the program functions and aligns the first ordinary program function to 64 bytes.
+- **Place program text first.** The backend tags runtime and provider functions before linking the program in. Just before machine-code emission it moves them behind the program functions and aligns the first ordinary program function to 64 bytes. Emitted LLVM IR and bitcode keep the optimizer's order.
 
 Placing program text first costs at most 63 bytes of padding and adds no padding between functions, so it was chosen.
 

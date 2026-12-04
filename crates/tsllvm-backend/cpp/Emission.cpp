@@ -1,6 +1,7 @@
 #include "BackendPipeline.h"
 #include "mlir/IR/BuiltinOps.h"
 #include "llvm/ADT/STLFunctionalExtras.h"
+#include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/Bitcode/BitcodeWriter.h"
@@ -15,6 +16,7 @@
 #include "llvm/Support/raw_ostream.h"
 #include "llvm/Target/TargetMachine.h"
 #include "llvm/Transforms/Utils/Cloning.h"
+#include <algorithm>
 #include <string>
 
 namespace tsllvm::backend {
@@ -62,6 +64,30 @@ std::string emitLoweredMLIR(mlir::ModuleOp module,
   });
 }
 
+// Emit program functions ahead of runtime functions, the first at a cache
+// line. Program code then keeps its cache-line offsets when runtime code it
+// does not call changes size. Cold functions of either kind still go to the
+// linker's separate unlikely text.
+static void placeProgramText(llvm::Module &module) {
+  unsigned kind = module.getContext().getMDKindID(RuntimeTextMetadata);
+  auto &functions = module.getFunctionList();
+  llvm::SmallVector<llvm::Function *> runtime;
+  for (llvm::Function &fn : module)
+    if (fn.getMetadata(kind))
+      runtime.push_back(&fn);
+  for (llvm::Function *fn : runtime)
+    functions.splice(functions.end(), functions, fn->getIterator());
+  for (llvm::Function &fn : module) {
+    if (fn.getMetadata(kind))
+      break;
+    if (fn.isDeclaration() || fn.hasFnAttribute(llvm::Attribute::Cold) ||
+        fn.getSectionPrefix() || fn.hasSection())
+      continue;
+    fn.setAlignment(std::max(fn.getAlign().valueOrOne(), llvm::Align(64)));
+    break;
+  }
+}
+
 std::string emitLLVM(llvm::Module &mod, llvm::TargetMachine &tm,
                      const TsllvmCompileOptionsV1 &opts, PhaseTimer &timer) {
   if (opts.llvmIR) {
@@ -100,6 +126,10 @@ std::string emitLLVM(llvm::Module &mod, llvm::TargetMachine &tm,
     if (sizeOutliner)
       sizeOutliner->reset();
   });
+  // Placement changes only the order of machine code, so the IR and bitcode
+  // artifacts above keep the optimizer's order.
+  if (opts.assembly || opts.object)
+    placeProgramText(mod);
   if (opts.assembly) {
     stage(opts, "emit assembly");
     // Native codegen mutates the module. Emit each format from the same IR.

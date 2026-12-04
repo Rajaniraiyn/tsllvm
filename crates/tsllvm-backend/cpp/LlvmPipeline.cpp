@@ -78,13 +78,11 @@ llvm::cl::opt<unsigned> runtimePadding("tsllvm-runtime-padding",
 
 // Runtime and provider bitcode is tagged before the program is linked in, so
 // code placement can tell the two apart after optimization.
-constexpr llvm::StringLiteral RuntimeText = "tsllvm.runtime";
-
 void markRuntimeText(llvm::Module &module) {
   auto *tag = llvm::MDNode::get(module.getContext(), {});
   for (llvm::Function &fn : module)
     if (!fn.isDeclaration())
-      fn.setMetadata(RuntimeText, tag);
+      fn.setMetadata(RuntimeTextMetadata, tag);
 }
 
 void addRuntimePadding(llvm::Module &module, unsigned bytes) {
@@ -114,30 +112,6 @@ void addRuntimePadding(llvm::Module &module, unsigned bytes) {
     used.push_back(fn);
   }
   llvm::appendToUsed(module, used);
-}
-
-// Emit program functions ahead of runtime functions, the first at a cache
-// line. Program code then keeps its cache-line offsets when runtime code it
-// does not call changes size. Cold functions of either kind still go to the
-// linker's separate unlikely text.
-void placeProgramText(llvm::Module &module) {
-  unsigned kind = module.getContext().getMDKindID(RuntimeText);
-  auto &functions = module.getFunctionList();
-  llvm::SmallVector<llvm::Function *> runtime;
-  for (llvm::Function &fn : module)
-    if (fn.getMetadata(kind))
-      runtime.push_back(&fn);
-  for (llvm::Function *fn : runtime)
-    functions.splice(functions.end(), functions, fn->getIterator());
-  for (llvm::Function &fn : module) {
-    if (fn.getMetadata(kind))
-      break;
-    if (fn.isDeclaration() || fn.hasFnAttribute(llvm::Attribute::Cold) ||
-        fn.getSectionPrefix() || fn.hasSection())
-      continue;
-    fn.setAlignment(std::max(fn.getAlign().valueOrOne(), llvm::Align(64)));
-    break;
-  }
 }
 
 void anchorRuntimeEntryDebugInfo(llvm::Module &module) {
@@ -1015,7 +989,6 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
       *requirements |= TsllvmLink_regexp_compiler;
   }
   timer.begin(timings ? &timings->codegen : nullptr);
-  placeProgramText(*mod);
 
   if (auto msg = emitLLVM(*mod, tm, opts, timer); !msg.empty())
     return fail(error, msg);

@@ -6,7 +6,8 @@ import { join } from "node:path";
 
 const llvmConfig = process.env.LLVM_CONFIG ?? "llvm-config";
 const clang = process.env.TSLLVM_CLANG ?? "clang-23";
-const clangxx = process.env.CXX ?? "clang++-23";
+// CI sets CXX to a launcher and compiler, such as "sccache c++".
+const [clangxx = "clang++-23", ...clangxxArgs] = (process.env.CXX ?? "").split(/\s+/).filter(Boolean);
 const scratch = mkdtempSync(join(tmpdir(), "tsllvm-regexp-emitters-"));
 try {
   const common = ["-O2", "-ffunction-sections", "-fdata-sections", "-Iruntime", "-Ithird_party/ryu"];
@@ -21,11 +22,11 @@ try {
   const llvm = join(scratch, "llvm");
   run(clang, [...common, source, ...linker, "-o", baseline]);
   run(clang, [...common, "-DTSLLVM_BENCH_LLVM", "-c", source, "-o", probe]);
-  run(clangxx, [...config("--cxxflags"), ...common, "-c", "bench/regexp-llvm.cpp", "-o", backend]);
+  run(clangxx, [...clangxxArgs, ...config("--cxxflags"), ...common, "-c", "bench/regexp-llvm.cpp", "-o", backend]);
   // LLVM 23 marks `push sym@GOTPCREL(%rip)` as R_X86_64_GOTPCRELX. GNU ld 2.42
   // (Ubuntu 24.04) relaxes every 0xff GOTPCRELX that is not a jmp into a call,
   // so X86Subtarget's constructor calls its scheduling tables. Keep the GOT loads.
-  run(clangxx, [probe, backend, "-Wl,--no-relax", ...linker,
+  run(clangxx, [...clangxxArgs, probe, backend, "-Wl,--no-relax", ...linker,
     ...config("--link-static", "--libfiles", "orcjit", "nativecodegen"),
     ...config("--link-static", "--system-libs", "orcjit", "nativecodegen"), "-o", llvm]);
   for (const [name, path] of [["direct", baseline], ["static LLVM", llvm]]) {
