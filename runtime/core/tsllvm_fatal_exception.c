@@ -105,6 +105,19 @@ static bool inspect_fatal_object(console_line *line, tsv value,
   return false;
 }
 
+// Ends a fatal report with Node's trace hint, when no stack was printed, and
+// its version footer, then exits.
+static RT_NORETURN RT_COLD void finish_fatal_report(console_line *line,
+                                                    bool printed_stack) {
+  if (!printed_stack)
+    put_cstr(line, "\n(Use `node --trace-uncaught ...` to show where the "
+                   "exception was thrown)");
+  put_cstr(line, "\n\nNode.js v26.13.1");
+  emit_line(line, STDERR_FILENO, 0);
+  dispose_line(line);
+  _Exit(1);
+}
+
 static RT_NORETURN RT_COLD void report_error_stack(tsv value,
                                                    const char *excerpt,
                                                    size_t length,
@@ -137,14 +150,8 @@ static RT_NORETURN RT_COLD void report_error_stack(tsv value,
     tsllvm_rt_console_write(STDERR_FILENO, excerpt, length);
     tsllvm_rt_console_write(STDERR_FILENO, "\n", 1);
   }
-  if (!printed)
-    put_cstr(&line, "\n(Use `node --trace-uncaught ...` to show where the "
-                    "exception was thrown)");
-  put_cstr(&line, "\n\nNode.js v26.13.1");
-  emit_line(&line, STDERR_FILENO, 0);
-  dispose_line(&line);
   tsllvm_rt_heap_pop_roots(&roots);
-  _Exit(1);
+  finish_fatal_report(&line, printed);
 }
 
 static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
@@ -167,13 +174,7 @@ static RT_NORETURN RT_COLD void report_with_excerpt(tsv value,
     if (!is_symbol(value))
       put_str(&line, to_string(value));
   }
-  if (!printed_stack)
-    put_cstr(&line, "\n(Use `node --trace-uncaught ...` to show where the "
-                    "exception was thrown)");
-  put_cstr(&line, "\n\nNode.js v26.13.1");
-  emit_line(&line, STDERR_FILENO, 0);
-  dispose_line(&line);
-  _Exit(1);
+  finish_fatal_report(&line, printed_stack);
 }
 
 RT_NORETURN RT_COLD void tsllvm_rt_report_exception(void) {
