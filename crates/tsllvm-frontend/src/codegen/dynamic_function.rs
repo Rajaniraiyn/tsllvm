@@ -651,9 +651,7 @@ impl FnGen<'_, '_, '_> {
                 return Ok(self.undefined());
             }
             if let Some(diagnostic) = parsed.diagnostics.first() {
-                let token = diagnostic.labels.first().map_or(Span::default(), |label| {
-                    Span::new(label.offset(), label.offset() + label.len())
-                });
+                let token = crate::diagnostics::first_label_span(&diagnostic.labels);
                 let context = if parameters {
                     SyntaxContext::Parameters
                 } else {
@@ -680,9 +678,7 @@ impl FnGen<'_, '_, '_> {
         }
         let parsed = parse(&source);
         if let Some(diagnostic) = parsed.diagnostics.first() {
-            let token = diagnostic.labels.first().map_or(Span::default(), |label| {
-                Span::new(label.offset(), label.offset() + label.len())
-            });
+            let token = crate::diagnostics::first_label_span(&diagnostic.labels);
             return self.dynamic_syntax_error(
                 &diagnostic.to_string(),
                 &source,
@@ -696,9 +692,7 @@ impl FnGen<'_, '_, '_> {
         };
         let semantic = crate::parse::analyze(&parsed);
         if let Some(diagnostic) = semantic.diagnostics.first() {
-            let token = diagnostic.labels.first().map_or(Span::default(), |label| {
-                Span::new(label.offset(), label.offset() + label.len())
-            });
+            let token = crate::diagnostics::first_label_span(&diagnostic.labels);
             let context = if diagnostic.labels.len() == 2
                 && diagnostic.labels.iter().all(|label| {
                     (function.params.span.start..function.params.span.end).contains(&label.offset())

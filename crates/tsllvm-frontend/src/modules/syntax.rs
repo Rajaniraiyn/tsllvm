@@ -7,6 +7,7 @@ use oxc_semantic::Scoping;
 use oxc_span::{SourceType, Span};
 
 use super::{commonjs, requests, resolution::File};
+use crate::diagnostics::first_label_span;
 use crate::parse::{analyze_program, parse_as, source_type};
 
 pub(crate) struct Syntax<'a> {
@@ -28,7 +29,7 @@ impl<'a> Syntax<'a> {
 
     fn bind(arena: &'a Allocator, parsed: ParserReturn<'a>) -> Parsed<'a> {
         if let Some(e) = parsed.diagnostics.first() {
-            let start = e.labels.first().map_or(0, |l| l.offset());
+            let start = first_label_span(&e.labels).start;
             return Err(SyntaxError {
                 span: Span::new(start, start),
                 message: e.to_string(),
@@ -37,7 +38,7 @@ impl<'a> Syntax<'a> {
         let parsed = arena.alloc(parsed.program);
         let semantic = analyze_program(parsed);
         if let Some(e) = semantic.diagnostics.first() {
-            let start = e.labels.first().map_or(0, |l| l.offset());
+            let start = first_label_span(&e.labels).start;
             return Err(SyntaxError {
                 span: Span::new(start, start),
                 message: e.to_string(),
