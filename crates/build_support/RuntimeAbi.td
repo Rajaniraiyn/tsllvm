@@ -764,7 +764,8 @@ def tsllvm_rt_regexp_get :
     RuntimeEntry<ABI_uint64_t, [ABI_rx_state_Ptr, ABI_uint64_t, ABI_uint64_t]>;
 def tsllvm_rt_regexp_new :
     RuntimeEntry<ABI_tsv, [ABI_rx_matcher, ABI_const_uint8_t_Ptr, ABI_uint64_t, ABI_uint64_t,
-        ABI_uint64_t, ABI_uint64_t, ABI_uint64_t, ABI_const_char_Ptr]>;
+        ABI_uint64_t, ABI_uint64_t, ABI_uint64_t, ABI_const_char_Ptr,
+        ABI_const_uint8_t_Ptr]>;
 def tsllvm_rt_regexp_pop :
     RuntimeEntry<ABI_uint64_t, [ABI_rx_state_Ptr, ABI_uint64_t, ABI_uint64_t]>;
 def tsllvm_rt_regexp_push :

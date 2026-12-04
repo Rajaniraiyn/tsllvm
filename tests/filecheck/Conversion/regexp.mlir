@@ -10,11 +10,23 @@
 // FRONTEND: dyn.regexp.step "clear"
 // FRONTEND-NOT: regexp.compile
 
+// Only "a" can start a match: bit 97 of the unit bitmap.
+// CHECK: llvm.mlir.global private constant @[[GLOBAL:tsjs.str.[0-9]+]]("\00\00\00\00\00\00\00\00\00\00\00\00\02\00
 // CHECK-LABEL: llvm.func @make_regexp
 func.func @make_regexp() -> !dyn.value {
   // CHECK: llvm.mlir.addressof @match_a
-  // CHECK: llvm.call @tsllvm_rt_regexp_new
-  %regexp = dyn.regexp.new @match_a, "a", 0, 2, 0, 0, ""
+  // CHECK: [[NONE:%[0-9]+]] = llvm.mlir.zero
+  // CHECK: llvm.call @tsllvm_rt_regexp_new({{.*}}, [[NONE]])
+  %regexp = dyn.regexp.new @match_a, "a", 0, 2, 0, 0, "", ""
+  return %regexp : !dyn.value
+}
+
+// CHECK-LABEL: llvm.func @make_filtered_regexp
+func.func @make_filtered_regexp() -> !dyn.value {
+  // CHECK: llvm.mlir.addressof @match_a
+  // CHECK-NEXT: [[UNITS:%[0-9]+]] = llvm.mlir.addressof @[[GLOBAL]]
+  // CHECK: llvm.call @tsllvm_rt_regexp_new({{.*}}, [[UNITS]])
+  %regexp = dyn.regexp.new @match_a, "a", 0, 2, 0, 0, "", "\00\00\00\00\00\00\00\00\00\00\00\00\02\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00"
   return %regexp : !dyn.value
 }
 

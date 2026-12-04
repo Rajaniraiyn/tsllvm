@@ -62,6 +62,19 @@ The runtime stops after the first failed attempt while still applying the
 ordinary `lastIndex` rules. Multiline and choices before the assertion use
 the general search.
 
+Every compiled pattern also carries the set of code units that can start a
+match, when its first read can be bounded: a bitmap of units below 256 and one
+bit for all higher units. The set is computed from the pattern tree with the
+same character sets and case closure as the matcher. Assertions and
+lookarounds read nothing at the start and only widen the set. A pattern that
+can match the empty string, or that starts with a backreference, has no set.
+The search runs the matcher only at starts whose unit is in the set. Outside
+Unicode modes it scans past other units directly; in Unicode modes it still
+advances by code points and tests the lead unit. Results and `lastIndex` are
+unchanged because a skipped start could not have matched. Literal and
+constant-constructor patterns get the set at build time; runtime-built
+patterns get it from the same analysis when they are compiled.
+
 RegExp, its prototype methods and accessors, and the String entry points
 share the intrinsic registry. The constructor snapshots the realm binding
 before argument evaluation and uses a compiled matcher on a pristine binding.

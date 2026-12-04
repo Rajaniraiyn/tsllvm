@@ -22,6 +22,25 @@ impl Mode {
         self.flags.intersects(RegExpFlags::U | RegExpFlags::V)
     }
 
+    /// The mode inside a group with modifiers such as `(?i:...)`.
+    pub fn within(mut self, group: &IgnoreGroup<'_>) -> Self {
+        if let Some(modifiers) = &group.modifiers {
+            for (flag, modifier) in [
+                (RegExpFlags::I, Modifier::I),
+                (RegExpFlags::M, Modifier::M),
+                (RegExpFlags::S, Modifier::S),
+            ] {
+                if modifiers.enabling.contains(modifier) {
+                    self.flags.insert(flag);
+                }
+                if modifiers.disabling.contains(modifier) {
+                    self.flags.remove(flag);
+                }
+            }
+        }
+        self
+    }
+
     fn bits(self) -> u64 {
         u64::from(self.unicode())
             | (u64::from(self.backward) * BACKWARD)
@@ -257,24 +276,7 @@ impl<'a> Matcher<'a> {
                 open.save_position(start);
                 self.block(open.jump(body))
             }
-            Term::IgnoreGroup(group) => {
-                let mut nested = mode;
-                if let Some(modifiers) = &group.modifiers {
-                    for (flag, modifier) in [
-                        (RegExpFlags::I, Modifier::I),
-                        (RegExpFlags::M, Modifier::M),
-                        (RegExpFlags::S, Modifier::S),
-                    ] {
-                        if modifiers.enabling.contains(modifier) {
-                            nested.flags.insert(flag);
-                        }
-                        if modifiers.disabling.contains(modifier) {
-                            nested.flags.remove(flag);
-                        }
-                    }
-                }
-                self.disjunction(&group.body, next, nested)?
-            }
+            Term::IgnoreGroup(group) => self.disjunction(&group.body, next, mode.within(group))?,
             Term::Quantifier(q) if self.regular => self.regular_quantifier(q, next, mode)?,
             Term::Quantifier(q) => self.quantifier(q, next, mode)?,
             Term::LookAroundAssertion(look) => self.lookaround(look, next, mode)?,

@@ -69,7 +69,7 @@ static int32_t rx_empty(rx_state *state) {
 
 static tsv rx_new_empty(uint8_t flags) {
   return tsllvm_rt_regexp_new(rx_empty, (const uint8_t *)"", 0, flags, 2, 0, 0,
-                              "");
+                              "", NULL);
 }
 
 static bool rx_parse_flags(const tsstr *text, uint8_t *flags) {

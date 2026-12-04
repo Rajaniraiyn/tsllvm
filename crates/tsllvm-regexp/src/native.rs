@@ -2,7 +2,7 @@
 #![allow(unsafe_code)]
 
 use crate::{
-    CompiledMatcher, ConstructorError, RegExpFlags, compile_pattern,
+    CompiledMatcher, ConstructorError, RegExpFlags, StartUnits, compile_pattern,
     ir::{Action, Exit, Graph, Instruction, Predicate, Target, Value},
     wtf8,
 };
@@ -217,6 +217,8 @@ struct Matcher {
     registers: usize,
     captures: usize,
     states: usize,
+    // Boxed so the published pointer survives cache growth.
+    start_units: Option<Box<StartUnits>>,
 }
 
 type Cache = HashMap<Vec<u16>, HashMap<u8, Matcher>>;
@@ -234,6 +236,7 @@ struct MatchResult {
     registers: usize,
     captures: usize,
     states: usize,
+    start_units: *const u8,
     error: *const u8,
     error_len: usize,
 }
@@ -264,6 +267,7 @@ unsafe extern "C" fn tsllvm_regexp_compile_native(
         registers,
         captures,
         states,
+        start_units,
     } = match compile_pattern(source, mask) {
         Ok(matcher) => matcher,
         Err(ConstructorError::Syntax(message)) => return error(out, wtf8(&message), 1),
@@ -291,6 +295,7 @@ unsafe extern "C" fn tsllvm_regexp_compile_native(
         registers,
         captures,
         states,
+        start_units: start_units.map(Box::new),
     };
     let status = publish(&matcher, out);
     cache
@@ -306,6 +311,10 @@ fn publish(matcher: &Matcher, out: &mut MatchResult) -> i32 {
     out.registers = matcher.registers;
     out.captures = matcher.captures;
     out.states = matcher.states;
+    out.start_units = matcher
+        .start_units
+        .as_deref()
+        .map_or(std::ptr::null(), |units| units.as_ptr());
     0
 }
 

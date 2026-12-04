@@ -40,11 +40,23 @@ typedef struct {
   rx_matcher matcher;
   tsstr *pattern, *source;
   const char *names;
+  // NULL, or the units that can start a match (tsllvm_regexp_jit_result).
+  const uint8_t *start_units;
   size_t registers, captures, states;
   uint8_t flags;
 } tsregexp;
 
 static tsregexp *as_regexp(tsv value) { return (tsregexp *)as_object(value); }
+
+static bool rx_may_start(const uint8_t *units, const tsstr *input,
+                         uint64_t start) {
+  if (!units)
+    return true;
+  if (start >= input->len)
+    return false;
+  uint16_t unit = input->units[start];
+  return unit < 256 ? (units[unit >> 3] >> (unit & 7)) & 1 : units[32] != 0;
+}
 
 uint64_t tsllvm_rt_regexp_get(rx_state *state, uint64_t index,
                               uint64_t unused) {
@@ -556,7 +568,16 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
     state.visited = state.visited_inline;
   state.choices = state.choices_inline;
   tsv result = TSV_NULL;
+  const uint8_t *units = regexp->start_units;
+  bool scan = units && !unicode && !(regexp->flags & RX_STICKY);
   for (; start <= input->len;) {
+    // A start the matcher cannot read first fails without running it. Code
+    // unit steps equal the ordinary advance outside Unicode modes.
+    if (scan)
+      while (start < input->len && !rx_may_start(units, input, start))
+        start++;
+    if (!rx_may_start(units, input, start))
+      goto next;
     memset(state.regs, 0xff, state.width * sizeof *state.regs);
     state.regs[0] = start;
     state.depth = 0;
@@ -583,6 +604,7 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
       }
       break;
     }
+  next:
     if (state.search_start_only || (regexp->flags & RX_STICKY) ||
         start == input->len)
       break;
@@ -651,7 +673,8 @@ static tsv rx_test(tsv self, tsv receiver, const tsv *args, uint64_t n,
 
 static tsv rx_new(rx_matcher matcher, tsstr *pattern, uint8_t flags,
                   size_t registers, size_t captures, size_t states,
-                  const char *names, tsv prototype) {
+                  const char *names, const uint8_t *start_units,
+                  tsv prototype) {
   tsstr *source = rx_escape_source(pattern);
   tsregexp *regexp = heap_alloc_layout(sizeof *regexp, HEAP_REGEXP);
   *regexp = (tsregexp){
@@ -661,6 +684,7 @@ static tsv rx_new(rx_matcher matcher, tsstr *pattern, uint8_t flags,
       .pattern = pattern,
       .source = source,
       .names = names,
+      .start_units = start_units,
       .registers = registers,
       .captures = captures,
       .states = states,
@@ -676,9 +700,10 @@ static tsv rx_new(rx_matcher matcher, tsstr *pattern, uint8_t flags,
 
 tsv tsllvm_rt_regexp_new(rx_matcher matcher, const uint8_t *source,
                          uint64_t length, uint64_t flags, uint64_t registers,
-                         uint64_t captures, uint64_t states,
-                         const char *names) {
+                         uint64_t captures, uint64_t states, const char *names,
+                         const uint8_t *start_units) {
   init_intrinsics();
   return rx_new(matcher, str_from_wtf8(source, length), (uint8_t)flags,
-                registers, captures, states, names, builtin_RegExpPrototype);
+                registers, captures, states, names, start_units,
+                builtin_RegExpPrototype);
 }

@@ -10,6 +10,8 @@ pub struct CompiledMatcher {
     pub captures: usize,
     pub states: usize,
     pub names: Vec<u8>,
+    /// The units a match can start with, when they can be bounded.
+    pub start_units: Option<first::StartUnits>,
 }
 
 impl CompiledMatcher {
@@ -22,12 +24,20 @@ impl CompiledMatcher {
             .collect();
         let count = captures.names.len();
         let (graph, registers, states) = matcher::Matcher::compile(pattern, flags, captures)?;
+        let start_units = first::start_units(
+            pattern,
+            matcher::Mode {
+                flags,
+                backward: false,
+            },
+        );
         Ok(Self {
             graph,
             registers,
             captures: count,
             states,
             names,
+            start_units,
         })
     }
 }

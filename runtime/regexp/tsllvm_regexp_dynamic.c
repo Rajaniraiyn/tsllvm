@@ -24,7 +24,8 @@ static tsv rx_compile(tsstr *pattern, uint8_t flags, tsv prototype) {
                                    sizeof helpers / sizeof *helpers, &result);
   if (status == TSLLVM_REGEXP_JIT_OK)
     return rx_new((rx_matcher)result.matcher, pattern, flags, result.registers,
-                  result.captures, result.states, result.names, prototype);
+                  result.captures, result.states, result.names,
+                  result.start_units, prototype);
   unsigned kind = status == TSLLVM_REGEXP_JIT_SYNTAX ? SYNTAX_ERROR : ERROR;
   return throw_error_wtf8(kind, (const char *)result.error, result.error_len);
 #else

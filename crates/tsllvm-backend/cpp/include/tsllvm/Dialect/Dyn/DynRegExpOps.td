@@ -2,11 +2,16 @@ include "mlir/Dialect/LLVMIR/LLVMOpBase.td"
 
 def Dyn_RegExpNewOp : Dyn_Op<"regexp.new"> {
   let summary = "Allocate a RegExp with an ahead-of-time compiled matcher";
+  let description = [{
+    `start_units` is empty, or 33 bytes: a bitmap of the code units below
+    256 that can start a match and a byte that is nonzero when a higher unit
+    can. The search skips other starts without running the matcher.
+  }];
   let arguments = (ins FlatSymbolRefAttr:$entry, StrAttr:$source,
                        I64Attr:$flags, I64Attr:$registers, I64Attr:$captures,
-                       I64Attr:$states, StrAttr:$names);
+                       I64Attr:$states, StrAttr:$names, StrAttr:$start_units);
   let results = (outs Dyn_ValueType:$result);
-  let assemblyFormat = "$entry `,` $source `,` $flags `,` $registers `,` $captures `,` $states `,` $names attr-dict";
+  let assemblyFormat = "$entry `,` $source `,` $flags `,` $registers `,` $captures `,` $states `,` $names `,` $start_units attr-dict";
 }
 
 def Dyn_RegExpStepOp : Dyn_Op<"regexp.step"> {

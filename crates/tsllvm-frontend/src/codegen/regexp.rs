@@ -61,6 +61,7 @@ impl FnGen<'_, '_, '_> {
             captures,
             states,
             names,
+            start_units,
         } = matcher;
         let mut located = String::new();
         self.m
@@ -70,8 +71,9 @@ impl FnGen<'_, '_, '_> {
         self.flow.regexps.functions.push(located);
         let source = mlir_str(source);
         let names = mlir_str(&names);
+        let start_units = mlir_str(start_units.as_ref().map_or(&[][..], |units| &units[..]));
         let value = self.op(format!(
-            "{dyn_op_reg_exp_new} @{name}, {source}, {}, {registers}, {captures}, {states}, {names}",
+            "{dyn_op_reg_exp_new} @{name}, {source}, {}, {registers}, {captures}, {states}, {names}, {start_units}",
             flags.bits(), dyn_op_reg_exp_new = crate::dyn_ops::DynOp::RegExpNew
         ));
         self.flow.new_object(self.value_flow(&value));

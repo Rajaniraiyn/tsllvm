@@ -106,7 +106,7 @@ impl Set {
     }
 }
 
-fn contains(ranges: &[Range], point: u32) -> bool {
+pub(super) fn contains(ranges: &[Range], point: u32) -> bool {
     let index = ranges.partition_point(|&(_, hi)| hi < point);
     ranges.get(index).is_some_and(|&(lo, _)| lo <= point)
 }
@@ -307,4 +307,20 @@ fn property(property: &UnicodePropertyEscape<'_>, mode: Mode) -> Result<Set> {
         set.negate(mode);
     }
     Ok(set)
+}
+
+/// Whether reading `unit` can satisfy a character test against `ranges`.
+/// The runtime tests the canonical form under ignore-case.
+pub(super) fn admits(ranges: &[Range], unit: u32, mode: Mode) -> bool {
+    contains(ranges, unit)
+        || (mode.flags.contains(RegExpFlags::I) && contains(ranges, canonicalize(unit, mode)))
+}
+
+/// Whether some code unit at or above `bound` can satisfy the test.
+pub(super) fn admits_above(ranges: &[Range], bound: u32, mode: Mode) -> bool {
+    ranges.last().is_some_and(|&(_, hi)| hi >= bound)
+        || (mode.flags.contains(RegExpFlags::I)
+            && case_pairs(mode)
+                .iter()
+                .any(|&(source, target)| source >= bound && contains(ranges, target)))
 }

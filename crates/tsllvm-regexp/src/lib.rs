@@ -1,5 +1,6 @@
 //! Share RegExp parsing and control-flow construction between AOT and JIT.
 mod compile;
+mod first;
 pub mod ir;
 mod matcher;
 #[cfg(feature = "native")]
@@ -7,6 +8,7 @@ mod native;
 mod sets;
 
 pub use compile::{CompiledMatcher, ConstructorError, compile_constructor, compile_pattern, wtf8};
+pub use first::StartUnits;
 
 use oxc_ast::ast::RegExpFlags;
 use oxc_span::Span;

@@ -8,6 +8,9 @@ typedef struct {
   uintptr_t matcher;
   const char *names;
   size_t registers, captures, states;
+  // NULL, or the units that can start a match: a bitmap of units below 256
+  // and a byte that is nonzero when a higher unit can.
+  const uint8_t *start_units;
   const uint8_t *error;
   size_t error_len;
 } tsllvm_regexp_jit_result;

@@ -7,6 +7,10 @@ struct RegExpNewLowering : RtPattern<dyn::RegExpNewOp> {
     Location loc = op.getLoc();
     Value entry =
         LLVM::AddressOfOp::create(rw, loc, rt.ptr(), op.getEntryAttr());
+    Value startUnits =
+        op.getStartUnits().empty()
+            ? LLVM::ZeroOp::create(rw, loc, rt.ptr()).getResult()
+            : rt.bytesPtr(rw, loc, op.getStartUnits());
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_regexp_new",
                              {entry, rt.bytesPtr(rw, loc, op.getSource()),
                               rt.constI64(rw, loc, op.getSource().size()),
@@ -14,7 +18,8 @@ struct RegExpNewLowering : RtPattern<dyn::RegExpNewOp> {
                               rt.constI64(rw, loc, op.getRegisters()),
                               rt.constI64(rw, loc, op.getCaptures()),
                               rt.constI64(rw, loc, op.getStates()),
-                              rt.bytesPtr(rw, loc, op.getNames())}));
+                              rt.bytesPtr(rw, loc, op.getNames()),
+                              startUnits}));
     return success();
   }
 };
