@@ -278,17 +278,17 @@ static bool isLinkDemandTransparent(mlir::Operation *op) {
            (define.getObject().getDefiningOp<ObjectNewOp>() ||
             define.getObject().getDefiningOp<ObjectDefineOp>());
   }
-  return isa<ModuleOp, func::CallOp, func::ReturnOp, cf::BranchOp,
-             cf::CondBranchOp, cf::SwitchOp, UndefinedOp, NullOp, HoleOp,
-             BoolOp, NumberOp, StringOp, BinaryOp, UnaryOp, TypeHintOp,
-             TruthyOp, IsNullishOp, CheckInitOp, IsExceptionOp,
-             ReturnExceptionOp, ReportExceptionOp, LocalOp, GlobalOp,
-             GlobalRefOp, LoadOp, StoreOp, NumberPairOp, NumberSubOp,
-             NumberToInt32Op, BoxScalarOp, UnboxScalarOp, arith::ConstantOp,
-             arith::SIToFPOp, arith::CmpFOp, arith::AddFOp, arith::SubFOp,
-             arith::MulFOp, arith::DivFOp, PrintOp, ConsoleStatusOp,
-             ThrowErrorOp, RaiseOp, RaiseAtOp, ExceptionSiteOp, ResumeRaiseOp,
-             StackSiteOp, StackEnterOp, StackLeaveOp, ObjectNewOp>(op);
+  return isa<
+      ModuleOp, func::CallOp, func::ReturnOp, cf::BranchOp, cf::CondBranchOp,
+      cf::SwitchOp, UndefinedOp, NullOp, HoleOp, BoolOp, NumberOp, StringOp,
+      BinaryOp, UnaryOp, TypeHintOp, TruthyOp, IsNullishOp, CheckInitOp,
+      IsExceptionOp, ReturnExceptionOp, ReportExceptionOp, LocalOp, GlobalOp,
+      GlobalRefOp, LoadOp, StoreOp, NumberPairOp, NumberSubOp, NumberToInt32Op,
+      BoxScalarOp, UnboxScalarOp, arith::ConstantOp, arith::SIToFPOp,
+      arith::CmpFOp, arith::AddFOp, arith::SubFOp, arith::MulFOp, arith::DivFOp,
+      PrintOp, ConsoleStatusOp, ThrowErrorOp, RaiseOp, RaiseAtOp,
+      ExceptionSiteOp, ResumeRaiseOp, StackSiteOp, StackEnterOp, StackLeaveOp,
+      StackGuardOp, ObjectNewOp>(op);
 }
 
 static unsigned observeLinkFeatures(mlir::Operation *op) {
