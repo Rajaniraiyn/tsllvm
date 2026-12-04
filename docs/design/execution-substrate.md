@@ -255,13 +255,21 @@ a per-thread limit on entry.
   stays unguarded, so its result can still be narrowed. A resume entry is
   left to the runtime entry that resumes it.
 - The guard stays an opaque runtime call through LLVM optimization, so
-  inlining does not copy it into callers. Afterwards each function keeps the
-  first guard of its entry block, and only if it still calls something, since
-  a leaf cannot recurse. The kept guard becomes a compare with the
-  thread-local limit and a branch to a cold thunk that raises the RangeError
-  and returns the exception token. In a Linux x86-64 executable this is
-  `cmp %fs:limit@TPOFF, %rsp; jb thunk`, and a frameless function stays
-  frameless.
+  inlining does not copy it into callers. Afterwards a function can keep only
+  the first guard of its entry block, and only one function per call-graph
+  cycle keeps it. The graph covers the whole program with the runtime: an
+  indirect call reaches the functions of its type whose address is taken,
+  and a call to a declaration reaches the functions passed to declarations.
+  The pass removes one guarded function from each cyclic component and
+  repeats until no cycle has one. Mutual recursion then checks in one of its
+  functions, and leaf closures and acyclic chains check nowhere. A cycle
+  with no guarded function is runtime recursion, which bounds its own depth.
+  A library or a separately linked runtime keeps every entry guard of a
+  function that calls out.
+- The kept guard becomes a compare with the thread-local limit and a branch
+  to a cold thunk that raises the RangeError and returns the exception token.
+  In a Linux x86-64 executable this is `cmp %fs:limit@TPOFF, %rsp; jb thunk`,
+  and a frameless function stays frameless.
 - A thread measures its stack before it runs compiled code: `main` and each C
   export entry call `pthread_getattr_np` on Linux or
   `pthread_get_stackaddr_np` on Darwin. A thread that has not measured has a
@@ -271,16 +279,30 @@ a per-thread limit on entry.
   quarter of the reserve, so error construction and stack hooks can run.
 - `-Xllvm -tsllvm-stack-guards=0` removes the checks.
 
-A guard page with a `sigaltstack` SIGSEGV handler adds nothing to the hot
-path, but the fault can land in any instruction, including runtime C and the
-middle of a prologue, where no completion can be delivered. Turning it into a
-catchable throw would need unwinding through frames that hold reference
-counts, logical stack records and pending cleanup, which the sentinel ABI
-does not have, so it could only print a fatal message. The compare costs
-about 2% on `fib(38)` and 4% on 10^8 calls of `(a, b) => a + b`
-through an array (median of 21 runs against `-tsllvm-stack-guards=0`, Linux
-x86-64, both encodings).
+A guard region with a `sigaltstack` SIGSEGV handler would add nothing to the
+path that does not overflow only if every fault landed at the start of a
+checked function, before it changed any state, so that the handler could
+resume at a stub returning the exception token. Compiled code gives no such
+point:
 
+- On x86-64 the caller's `call` writes the return address below its own
+  frame. When the caller's frame ends at the guard, the fault lands on that
+  `call`, in the middle of the caller. Returning the token there is correct
+  only if the callee follows the sentinel ABI, which a runtime C callee does
+  not.
+- A prologue that has pushed callee-saved registers, or an AArch64 prologue
+  that starts with `sub sp` (frames over 512 bytes), has changed registers
+  and the stack pointer before its first faulting store. Resuming at the
+  caller needs the unwind tables to restore them. The runtime does not link
+  an unwinder.
+- Shrink wrapping moves the prologue past the function's first blocks, which
+  can store to the heap. A fault there would throw after a side effect, so
+  checked functions would need shrink wrapping disabled.
+- Runtime C and unchecked functions cross the guard too. Such a fault has no
+  completion to deliver, so it could only end the process.
+
+An explicit probe as the first instruction would avoid most of this, but it
+is an added instruction, like the compare it replaces. The compare stays.
 ## 4. Residual dispatcher and OS adapters
 
 FFI callback registration is synchronous and owned by its library handle.

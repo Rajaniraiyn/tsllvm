@@ -15,9 +15,10 @@
 // CHECK-NEXT:    %[[THROWN:.*]] = tail call i64 @tsllvm_rt_stack_overflow_thunk()
 // CHECK-NEXT:    ret i64 %[[THROWN]]
 
-// Mutual recursion checks in both functions.
+// A cycle needs one check: mutual recursion checks in only one of its
+// functions.
 // CHECK-LABEL: define internal {{.*}}i64 @tsjs_even_{{[0-9]+}}(
-// CHECK-NEXT:    call {{.*}}@llvm.threadlocal.address.p0(ptr {{.*}}@tsllvm_rt_stack_limit)
+// CHECK-NOT:     @tsllvm_rt_stack_limit
 // CHECK-LABEL: define internal {{.*}}i64 @tsjs_odd_{{[0-9]+}}(
 // CHECK-NEXT:    call {{.*}}@llvm.threadlocal.address.p0(ptr {{.*}}@tsllvm_rt_stack_limit)
 

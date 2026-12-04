@@ -3,6 +3,8 @@
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_layout.h"
 #include "tsllvm_value.h"
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
@@ -367,14 +369,183 @@ llvm::Function *overflowThunk(llvm::Function &overflow, llvm::Constant &token) {
   return thunk;
 }
 
+// The first stack guard of a function's entry block, if any. Only it can
+// become a check that returns the exception token from the function itself.
+llvm::CallInst *entryGuard(llvm::Function &fn, llvm::Function &guard) {
+  for (llvm::Instruction &inst : fn.getEntryBlock())
+    if (auto *call = llvm::dyn_cast<llvm::CallInst>(&inst);
+        call && call->getCalledOperand() == &guard)
+      return call;
+  return nullptr;
+}
+
+// Choose the guards to keep: one per call-graph cycle. The graph has the
+// module's defined functions. An indirect call may reach any function of its
+// type whose address is taken. A call to a declaration may reach the functions
+// whose addresses were passed to declarations, except for registrations that
+// run later on another stack. A cycle that has no candidate (a function with an
+// entry guard) is runtime recursion with its own depth checks.
+//
+// Removing one candidate from each cyclic strongly connected component and
+// repeating until no cyclic component has a candidate leaves every cycle
+// through a candidate passing through a kept one. Recursion then checks the
+// stack at least once per turn, and acyclic chains between checks are bounded
+// by the program text and covered by the reserve.
+llvm::DenseSet<llvm::Function *>
+guardsToKeep(llvm::Module &mod, llvm::Function &guard,
+             const llvm::SetVector<llvm::Function *> &candidates) {
+  std::vector<llvm::Function *> nodes;
+  llvm::DenseMap<llvm::Function *, unsigned> index;
+  for (llvm::Function &fn : mod)
+    if (!fn.isDeclaration()) {
+      index[&fn] = nodes.size();
+      nodes.push_back(&fn);
+    }
+  // Virtual nodes stand for the targets of an indirect call of each function
+  // type, and for a callback from a declaration.
+  llvm::DenseMap<llvm::FunctionType *, unsigned> indirect;
+  for (llvm::Function *fn : nodes)
+    if (fn->hasAddressTaken(nullptr, /*IgnoreCallbackUses=*/false,
+                            /*IgnoreAssumeLikeCalls=*/true,
+                            /*IgnoreLLVMUsed=*/true))
+      indirect.try_emplace(fn->getFunctionType(), 0);
+  unsigned count = nodes.size();
+  for (auto &entry : indirect)
+    entry.second = count++;
+  const unsigned external = count++;
+  std::vector<llvm::SmallVector<unsigned, 4>> edges(count);
+  auto deferred = [](llvm::StringRef name) {
+    return name == "pthread_create" || name == "atexit" ||
+           name == "at_quick_exit" || name == "sigaction" || name == "signal";
+  };
+  llvm::SmallSetVector<unsigned, 8> externalTargets;
+  for (llvm::Function *fn : nodes) {
+    llvm::SmallSetVector<unsigned, 8> out;
+    for (llvm::Instruction &inst : llvm::instructions(*fn)) {
+      auto *call = llvm::dyn_cast<llvm::CallBase>(&inst);
+      if (!call || call->getCalledOperand() == &guard)
+        continue;
+      auto *callee = llvm::dyn_cast<llvm::Function>(
+          call->getCalledOperand()->stripPointerCasts());
+      if (!callee) {
+        // A call through a pointer of another type than its target is
+        // undefined, so the call's own type selects its targets.
+        if (auto it = indirect.find(call->getFunctionType());
+            it != indirect.end())
+          out.insert(it->second);
+        continue;
+      }
+      if (callee->isIntrinsic())
+        continue;
+      if (!callee->isDeclaration()) {
+        out.insert(index[callee]);
+        continue;
+      }
+      out.insert(external);
+      if (deferred(callee->getName()))
+        continue;
+      for (llvm::Value *arg : call->args())
+        if (auto *target =
+                llvm::dyn_cast<llvm::Function>(arg->stripPointerCasts());
+            target && !target->isDeclaration())
+          externalTargets.insert(index[target]);
+    }
+    edges[index[fn]].append(out.begin(), out.end());
+  }
+  for (llvm::Function *fn : nodes)
+    if (auto it = indirect.find(fn->getFunctionType());
+        it != indirect.end() &&
+        fn->hasAddressTaken(nullptr, /*IgnoreCallbackUses=*/false,
+                            /*IgnoreAssumeLikeCalls=*/true,
+                            /*IgnoreLLVMUsed=*/true))
+      edges[it->second].push_back(index[fn]);
+  edges[external].append(externalTargets.begin(), externalTargets.end());
+
+  std::vector<bool> isCandidate(count), removed(count);
+  for (llvm::Function *fn : candidates)
+    isCandidate[index[fn]] = true;
+  llvm::DenseSet<llvm::Function *> kept;
+  // Iterative Tarjan over the nodes not yet removed.
+  std::vector<int> order(count), low(count);
+  std::vector<bool> onStack(count);
+  std::vector<unsigned> stack;
+  for (bool changed = true; changed;) {
+    changed = false;
+    std::fill(order.begin(), order.end(), -1);
+    std::fill(onStack.begin(), onStack.end(), false);
+    int next = 0;
+    for (unsigned root = 0; root < count; ++root) {
+      if (removed[root] || order[root] >= 0)
+        continue;
+      std::vector<std::pair<unsigned, unsigned>> work{{root, 0}};
+      order[root] = low[root] = next++;
+      stack.push_back(root);
+      onStack[root] = true;
+      while (!work.empty()) {
+        auto &[node, edge] = work.back();
+        if (edge < edges[node].size()) {
+          unsigned to = edges[node][edge++];
+          if (removed[to])
+            continue;
+          if (order[to] < 0) {
+            order[to] = low[to] = next++;
+            stack.push_back(to);
+            onStack[to] = true;
+            work.push_back({to, 0});
+          } else if (onStack[to]) {
+            low[node] = std::min(low[node], order[to]);
+          }
+          continue;
+        }
+        const unsigned done = node;
+        work.pop_back();
+        if (!work.empty())
+          low[work.back().first] = std::min(low[work.back().first], low[done]);
+        if (low[done] != order[done])
+          continue;
+        // Pop the component rooted at `done`.
+        llvm::SmallVector<unsigned, 8> component;
+        unsigned member;
+        do {
+          member = stack.back();
+          stack.pop_back();
+          onStack[member] = false;
+          component.push_back(member);
+        } while (member != done);
+        const bool cyclic =
+            component.size() > 1 || llvm::is_contained(edges[done], done);
+        if (!cyclic)
+          continue;
+        // Keep the candidate with the most callers inside the component.
+        llvm::DenseMap<unsigned, unsigned> callers;
+        llvm::DenseSet<unsigned> inside(component.begin(), component.end());
+        for (unsigned from : component)
+          for (unsigned to : edges[from])
+            if (inside.contains(to))
+              ++callers[to];
+        std::optional<unsigned> best;
+        for (unsigned candidate : component)
+          if (isCandidate[candidate] &&
+              (!best || callers[candidate] > callers[*best]))
+            best = candidate;
+        if (!best)
+          continue;
+        removed[*best] = true;
+        kept.insert(nodes[*best]);
+        changed = true;
+      }
+    }
+  }
+  return kept;
+}
+
 // Stack guards stay calls through optimization, so inlining a guarded
-// function does not copy its check into the caller. Each function keeps the
-// first guard of its entry block and only if it still makes a call: a
-// recursion passes through the entry of some guarded function, and a leaf
-// cannot recurse. A kept guard becomes an inline limit check whose slow path
-// calls the overflow entry and returns, so the fast path needs no frame of
-// its own.
-void expandStackGuards(llvm::Module &mod, bool executable) {
+// function does not copy its check into the caller. A function keeps the
+// first guard of its entry block only if guardsToKeep chose it. A kept guard
+// becomes an inline limit check whose slow path calls the overflow entry and
+// returns, so the fast path needs no frame of its own. Every other guard is
+// folded away.
+void expandStackGuards(llvm::Module &mod, bool executable, bool wholeProgram) {
   llvm::Function *guard = mod.getFunction("tsllvm_rt_stack_guard");
   if (!guard)
     return;
@@ -395,21 +566,29 @@ void expandStackGuards(llvm::Module &mod, bool executable) {
     if (auto *call = llvm::dyn_cast<llvm::CallInst>(user);
         call && call->getCalledOperand() == guard)
       sites[call->getFunction()].push_back(call);
+  llvm::SetVector<llvm::Function *> candidates;
+  for (auto &[fn, calls] : sites)
+    if (entryGuard(*fn, *guard))
+      candidates.insert(fn);
+  // Without the whole program (a library, or a runtime linked separately),
+  // callers outside the module are unknown: keep every entry guard of a
+  // function that calls out.
+  llvm::DenseSet<llvm::Function *> keep;
+  if (wholeProgram)
+    keep = guardsToKeep(mod, *guard, candidates);
+  else
+    for (llvm::Function *fn : candidates)
+      if (llvm::any_of(llvm::instructions(*fn), [&](auto &inst) {
+            auto *call = llvm::dyn_cast<llvm::CallBase>(&inst);
+            if (!call || call->getCalledOperand() == guard)
+              return false;
+            auto *callee = call->getCalledFunction();
+            return !callee || !callee->isIntrinsic();
+          }))
+        keep.insert(fn);
   for (auto &[fn, calls] : sites) {
-    bool callsOut = llvm::any_of(llvm::instructions(*fn), [&](auto &inst) {
-      auto *call = llvm::dyn_cast<llvm::CallBase>(&inst);
-      if (!call || call->getCalledOperand() == guard)
-        return false;
-      auto *callee = call->getCalledFunction();
-      return !callee || !callee->isIntrinsic();
-    });
-    llvm::CallInst *kept = nullptr;
-    if (callsOut)
-      for (llvm::Instruction &inst : fn->getEntryBlock())
-        if (llvm::is_contained(calls, &inst)) {
-          kept = llvm::cast<llvm::CallInst>(&inst);
-          break;
-        }
+    llvm::CallInst *kept =
+        keep.contains(fn) ? entryGuard(*fn, *guard) : nullptr;
     // The guard's caller compares its result with the exception token.
     llvm::Constant *token = nullptr;
     if (kept)
@@ -672,7 +851,7 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
     llvm::TimePassesIsEnabled = previousTiming;
   });
   optimize(*mod, tm, opts);
-  expandStackGuards(*mod, !library);
+  expandStackGuards(*mod, !library, !library && !separateRuntime);
   if (requirements) {
     *requirements |= programIntlRequirements(*mod);
     const auto *compiler = mod->getFunction("tsllvm_regexp_compile_linked");
