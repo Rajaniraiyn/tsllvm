@@ -63,8 +63,8 @@ uint64_t tsllvm_rt_regexp_get(rx_state *state, uint64_t index,
 }
 
 // Doubles a growable buffer that starts in inline storage.
-static uint64_t *rx_grow(uint64_t *data, const uint64_t *inline_data,
-                         size_t *capacity, size_t stride) {
+static RT_COLD uint64_t *rx_grow(uint64_t *data, const uint64_t *inline_data,
+                                 size_t *capacity, size_t stride) {
   if (*capacity > SIZE_MAX / 4 / sizeof(uint64_t) / stride)
     fatal("RegExp backtracking state is too large");
   size_t used = *capacity * stride * sizeof *data;
