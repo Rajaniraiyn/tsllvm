@@ -6,6 +6,23 @@ static bool isAllocatingHeapOp(Operation &op) {
       op);
 }
 
+// Calls, string building, coercions and thrown errors allocate in the runtime
+// without an allocating dyn op. Only declared effects without Allocate rule
+// an operation out.
+static bool mayAllocate(Operation &op) {
+  if (isAllocatingHeapOp(op) || isa<CallOpInterface>(op))
+    return true;
+  if (auto effects = dyn_cast<MemoryEffectOpInterface>(op))
+    return effects.hasEffect<MemoryEffects::Allocate>();
+  if (op.hasTrait<OpTrait::HasRecursiveMemoryEffects>())
+    return llvm::any_of(op.getRegions(), [](Region &region) {
+      return llvm::any_of(region.getOps(), [](Operation &nested) {
+        return mayAllocate(nested);
+      });
+    });
+  return true;
+}
+
 static bool loopMayAllocate(Block &header, DominanceInfo &dominance) {
   llvm::SmallPtrSet<Block *, 16> body{&header};
   SmallVector<Block *> work;
@@ -24,9 +41,33 @@ static bool loopMayAllocate(Block &header, DominanceInfo &dominance) {
         work.push_back(pred);
   }
   for (Block *block : body)
-    if (llvm::any_of(*block, isAllocatingHeapOp))
+    if (llvm::any_of(*block, mayAllocate))
       return true;
   return false;
+}
+
+// A binding reference carried by a block argument, such as a per-iteration
+// `let` cell captured by a closure, is a cell if every incoming value is.
+static bool isCellReference(Value ref, llvm::SmallPtrSetImpl<Value> &seen) {
+  if (isa_and_nonnull<dyn::CellOp>(ref.getDefiningOp()))
+    return true;
+  auto argument = dyn_cast<BlockArgument>(ref);
+  if (!argument || argument.getOwner()->isEntryBlock())
+    return false;
+  if (!seen.insert(ref).second)
+    return true;
+  Block *block = argument.getOwner();
+  for (auto pred = block->pred_begin(); pred != block->pred_end(); ++pred) {
+    auto branch = dyn_cast<BranchOpInterface>((*pred)->getTerminator());
+    if (!branch)
+      return false;
+    SuccessorOperands operands =
+        branch.getSuccessorOperands(pred.getSuccessorIndex());
+    Value incoming = operands[argument.getArgNumber()];
+    if (!incoming || !isCellReference(incoming, seen))
+      return false;
+  }
+  return true;
 }
 
 struct LiveHeapRoots {
@@ -66,7 +107,8 @@ classifyHeapRoots(ArrayRef<Value> live,
             }))
           return std::nullopt;
         roots.localSlots.push_back(root);
-      } else if (isa_and_nonnull<dyn::CellOp>(definition) ||
+      } else if (llvm::SmallPtrSet<Value, 4> seen;
+                 isCellReference(root, seen) ||
                  (activeFrame &&
                   isa_and_nonnull<dyn::FrameRestoreOp>(definition))) {
         roots.raw.push_back(root);
@@ -138,7 +180,7 @@ static void insertHeapPolls(Runtime &rt) {
     }
 
     bool allocates = llvm::any_of(fn.getBody(), [](Block &block) {
-      return llvm::any_of(block, isAllocatingHeapOp);
+      return llvm::any_of(block, mayAllocate);
     });
     for (Block &block : fn.getBody()) {
       const auto &liveOut = liveness.getLiveOut(&block);

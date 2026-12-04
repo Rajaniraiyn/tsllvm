@@ -19,7 +19,7 @@ polls() { # count poll sites per function in lowered MLIR
   awk '/llvm.func /{match($0,/@[^(]+/); fn=substr($0,RSTART,RLENGTH)}
        /tsllvm_rt_heap_poll_due|tsllvm_rt_heap_resume_poll_due/{n[fn]++; total++}
        /tsllvm_rt_heap_push_frame/{p++}
-       END{print "poll sites:", total+0, "root pushes:", p+0, "functions with polls:", length(n);
+       END{c=0; for (f in n) c++; print "poll sites:", total+0, "root pushes:", p+0, "functions with polls:", c;
            for (f in n) print "  ", f, n[f]}' "$1" | head -40
 }
 
@@ -36,7 +36,7 @@ probe() { # probe <dir> <source> <arg-1x> <arg-10x>
   echo "::endgroup::"
 }
 
-for f in string-call-ceiling.js string-call-ceiling.mjs object-call-ceiling.js callback-call-ceiling.js callback-call-ceiling.cjs synchronous-memory-ceiling.js; do
+for f in string-call-ceiling.js string-call-ceiling.mjs callback-call-ceiling.js callback-call-ceiling.cjs synchronous-memory-ceiling.js; do
   probe "$root/tests/e2e/heap" "$f" 1x 10x
 done
 

@@ -15,6 +15,10 @@ const functions = join(ROOT, "tests/e2e/heap/function-memory-ceiling.js");
 const awaits = join(ROOT, "tests/e2e/heap/await-resume-roots.js");
 const generators = join(ROOT, "tests/e2e/heap/generator-resume-roots.js");
 const collections = join(ROOT, "tests/e2e/heap/collection-storage.js");
+// Loops whose garbage comes from method calls, string building and callbacks
+// that capture a per-iteration binding (#716).
+const libraryLoops = ["string-call-ceiling.js", "string-call-ceiling.mjs", "callback-call-ceiling.js", "callback-call-ceiling.cjs"]
+  .map(name => join(ROOT, "tests/e2e/heap", name));
 const env = {
   ...process.env,
   TSLLVM_GC_STATS: undefined,
@@ -44,7 +48,7 @@ function checkMemory(stderr: Buffer) {
 }
 
 async function checkRssGrowth(work: string, encoding: string) {
-  for (const fixture of [workload, synchronous, functions, collections]) {
+  for (const fixture of [workload, synchronous, functions, collections, ...libraryLoops]) {
     const executable = join(work, "rss");
     await checked([compiler, "build", fixture, "-O2", "-C", `value-encoding=${encoding}`, "-o", executable]);
     async function measure(scale: string) {
