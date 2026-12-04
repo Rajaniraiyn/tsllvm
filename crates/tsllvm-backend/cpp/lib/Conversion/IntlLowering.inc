@@ -7,9 +7,8 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
                                 ConversionPatternRewriter &rw) const override {
     if (op.getParts()) {
       Location loc = op.getLoc();
-      auto format = rt.declare(
-          rw, "tsllvm_icu_number_parts_en_us", rt.i32(),
-          {rt.ptr(), rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr(), rt.ptr()});
+      auto format =
+          TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_number_parts_en_us);
       Value provider = LLVM::AddressOfOp::create(rw, loc, format);
       auto skeleton = op.getSkeletonAttr();
       Value options = skeleton
@@ -20,9 +19,8 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
       return success();
     }
     if (auto skeleton = op.getSkeletonAttr()) {
-      auto format =
-          rt.declare(rw, "tsllvm_icu_number_with_skeleton_en_us", rt.ptr(),
-                     {rt.ptr(), rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
+      auto format = TSLLVM_DECLARE_PROVIDER(
+          rt, rw, tsllvm_icu_number_with_skeleton_en_us);
       Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
       Value options = rt.bytesPtr(rw, op.getLoc(), skeleton.getValue());
       rw.replaceOp(op, rt.call(rw, op.getLoc(),
@@ -30,8 +28,7 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
                                {provider, options, adaptor.getValue()}));
       return success();
     }
-    auto format = rt.declare(rw, "tsllvm_icu_number_en_us", rt.ptr(),
-                             {rw.getF64Type(), rt.ptr(), rt.i32(), rt.ptr()});
+    auto format = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_number_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_number_en_us",
                              {provider, adaptor.getValue()}));
@@ -40,15 +37,16 @@ struct IntlNumberEnUSLowering : RtPattern<dyn::IntlNumberEnUSOp> {
 };
 
 // The native locale resolver for each Intl service profile.
-static const char *intlLocaleResolver(llvm::StringRef profile) {
-  return llvm::StringSwitch<const char *>(profile)
-      .Case("number", "tsllvm_icu_resolve_number_locale")
-      .Case("collator", "tsllvm_icu_resolve_collator_locale")
-      .Case("date", "tsllvm_icu_resolve_date_locale")
-      .Case("plural", "tsllvm_icu_resolve_plural_locale")
-      .Case("segmenter", "tsllvm_icu_resolve_segmenter_locale")
-      .Case("display", "tsllvm_icu_resolve_display_locale")
-      .Default(nullptr);
+static std::optional<RuntimeCallProvider>
+intlLocaleResolver(llvm::StringRef profile) {
+  return llvm::StringSwitch<std::optional<RuntimeCallProvider>>(profile)
+      .Case("number", TSLLVM_PROVIDER(tsllvm_icu_resolve_number_locale))
+      .Case("collator", TSLLVM_PROVIDER(tsllvm_icu_resolve_collator_locale))
+      .Case("date", TSLLVM_PROVIDER(tsllvm_icu_resolve_date_locale))
+      .Case("plural", TSLLVM_PROVIDER(tsllvm_icu_resolve_plural_locale))
+      .Case("segmenter", TSLLVM_PROVIDER(tsllvm_icu_resolve_segmenter_locale))
+      .Case("display", TSLLVM_PROVIDER(tsllvm_icu_resolve_display_locale))
+      .Default(std::nullopt);
 }
 
 struct IntlResolveLocaleLowering : RtPattern<dyn::IntlResolveLocaleOp> {
@@ -56,17 +54,18 @@ struct IntlResolveLocaleLowering : RtPattern<dyn::IntlResolveLocaleOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlResolveLocaleOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    const char *symbol = intlLocaleResolver(op.getService());
-    if (!symbol)
+    auto resolver = intlLocaleResolver(op.getService());
+    if (!resolver)
       return rw.notifyMatchFailure(op, "unknown Intl locale resolver");
-    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
-                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
-    auto resolve = rt.declare(rw, symbol, rt.ptr(), {rt.ptr(), rt.i64()});
+    auto canonicalize =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_canonicalize);
+    auto resolve = resolver->declare(rt, rw, resolver->symbol);
     Value canonicalizer =
         LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
-    Value resolver = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
-    rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_resolve_locale",
-                             {canonicalizer, resolver, adaptor.getLocales()}));
+    Value resolution = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
+    rw.replaceOp(op,
+                 rt.call(rw, op.getLoc(), "tsllvm_rt_intl_resolve_locale",
+                         {canonicalizer, resolution, adaptor.getLocales()}));
     return success();
   }
 };
@@ -78,12 +77,9 @@ struct IntlNumberAtLocaleLowering : RtPattern<dyn::IntlNumberAtLocaleOp> {
                                 ConversionPatternRewriter &rw) const override {
     bool parts = op.getParts();
     auto format =
-        parts ? rt.declare(rw, "tsllvm_icu_number_parts_at_locale", rt.i32(),
-                           {rt.ptr(), rt.ptr(), rw.getF64Type(), rt.ptr(),
-                            rt.i32(), rt.ptr(), rt.ptr()})
-              : rt.declare(rw, "tsllvm_icu_number_at_locale", rt.ptr(),
-                           {rt.ptr(), rt.ptr(), rw.getF64Type(), rt.ptr(),
-                            rt.i32(), rt.ptr()});
+        parts
+            ? TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_number_parts_at_locale)
+            : TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_number_at_locale);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
     auto skeleton = op.getSkeletonAttr();
     Value options =
@@ -103,9 +99,7 @@ struct IntlCollatorEnUSLowering : RtPattern<dyn::IntlCollatorEnUSOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlCollatorEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto compare = rt.declare(
-        rw, "tsllvm_icu_collator_en_us", rt.i32(),
-        {rt.i32(), rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32()});
+    auto compare = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_collator_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), compare);
     auto options = op.getOptionsAttr();
     Value flags = rt.constI32(rw, op.getLoc(), options ? options.getInt() : 0);
@@ -126,11 +120,10 @@ struct IntlCollatorOptionsLowering : RtPattern<dyn::IntlCollatorOptionsOp> {
   LogicalResult matchAndRewrite(dyn::IntlCollatorOptionsOp op,
                                 OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
-                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto canonicalize =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_canonicalize);
     auto resolve =
-        rt.declare(rw, "tsllvm_icu_resolve_collator_options", rt.ptr(),
-                   {rt.ptr(), rt.i64(), rt.i32(), rt.ptr(), rt.ptr()});
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_resolve_collator_options);
     Value canonicalizer =
         LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
@@ -156,14 +149,12 @@ struct IntlLocaleCompareInvokeLowering
     Value args = rt.stackArgs(rw, op, adaptor.getArgs());
     if (!args)
       return rw.notifyMatchFailure(op, "expected a function body");
-    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
-                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto canonicalize =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_canonicalize);
     auto resolve =
-        rt.declare(rw, "tsllvm_icu_resolve_collator_options", rt.ptr(),
-                   {rt.ptr(), rt.i64(), rt.i32(), rt.ptr(), rt.ptr()});
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_resolve_collator_options);
     auto compare =
-        rt.declare(rw, "tsllvm_icu_collator_at_locale", rt.i32(),
-                   {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32()});
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_collator_at_locale);
     Value canonicalizer = LLVM::AddressOfOp::create(rw, loc, canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
     Value comparator = LLVM::AddressOfOp::create(rw, loc, compare);
@@ -195,8 +186,8 @@ struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
       if (op.getDateReceiver()) {
         Value resolver = LLVM::ZeroOp::create(rw, loc, rt.ptr());
         if (zone) {
-          auto resolve = rt.declare(rw, "tsllvm_icu_resolve_date_zone",
-                                    rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+          auto resolve =
+              TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_resolve_date_zone);
           resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
         }
         operands.push_back(resolver);
@@ -208,8 +199,7 @@ struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
     };
     if (auto styles = op.getStylesAttr()) {
       auto format =
-          rt.declare(rw, "tsllvm_icu_date_with_styles_en_us", rt.ptr(),
-                     {rt.i32(), rt.ptr(), rt.i32(), rw.getF64Type(), rt.ptr()});
+          TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_with_styles_en_us);
       Value provider = LLVM::AddressOfOp::create(rw, loc, format);
       Value widths = rt.constI32(rw, loc, styles.getInt());
       return formatted(provider, widths,
@@ -218,8 +208,7 @@ struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
     }
     if (auto skeleton = op.getSkeletonAttr()) {
       auto format =
-          rt.declare(rw, "tsllvm_icu_date_with_skeleton_en_us", rt.ptr(),
-                     {rt.ptr(), rt.ptr(), rt.i32(), rw.getF64Type(), rt.ptr()});
+          TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_with_skeleton_en_us);
       Value provider = LLVM::AddressOfOp::create(rw, loc, format);
       Value fields = rt.bytesPtr(rw, loc, skeleton.getValue());
       return formatted(provider, fields,
@@ -228,8 +217,7 @@ struct IntlDateEnUSLowering : RtPattern<dyn::IntlDateEnUSOp> {
     }
     if (op.getDateReceiver())
       return rw.notifyMatchFailure(op, "expected a Date receiver pattern");
-    auto format = rt.declare(rw, "tsllvm_icu_date_en_us", rt.ptr(),
-                             {rw.getF64Type(), rt.ptr()});
+    auto format = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_date_en_us",
                              {provider, adaptor.getValue()}));
@@ -242,8 +230,7 @@ struct IntlDateMethodEnUSLowering : RtPattern<dyn::IntlDateMethodEnUSOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlDateMethodEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto format = rt.declare(rw, "tsllvm_icu_date_method_en_us", rt.ptr(),
-                             {rw.getF64Type(), rt.i32(), rt.ptr()});
+    auto format = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_method_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
     Value mode = rt.constI32(rw, op.getLoc(), op.getMode());
     rw.replaceOp(op,
@@ -260,12 +247,12 @@ struct IntlDateMethodAtLocaleLowering
   LogicalResult matchAndRewrite(dyn::IntlDateMethodAtLocaleOp op,
                                 OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
-                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
-    auto resolve = rt.declare(rw, "tsllvm_icu_resolve_date_locale", rt.ptr(),
-                              {rt.ptr(), rt.i64()});
-    auto format = rt.declare(rw, "tsllvm_icu_date_method_at_locale", rt.ptr(),
-                             {rt.ptr(), rw.getF64Type(), rt.i32(), rt.ptr()});
+    auto canonicalize =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_canonicalize);
+    auto resolve =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_resolve_date_locale);
+    auto format =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_method_at_locale);
     Value canonicalizer =
         LLVM::AddressOfOp::create(rw, op.getLoc(), canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, op.getLoc(), resolve);
@@ -284,8 +271,7 @@ struct IntlPluralEnUSLowering : RtPattern<dyn::IntlPluralEnUSOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlPluralEnUSOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto select = rt.declare(rw, "tsllvm_icu_plural_en_us", rt.i32(),
-                             {rt.ptr(), rt.i32(), rw.getF64Type(), rt.ptr()});
+    auto select = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_plural_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), select);
     auto skeleton = op.getSkeletonAttr();
     Value digits = rt.bytesPtr(rw, op.getLoc(),
@@ -306,11 +292,8 @@ struct IntlRelativeEnUSLowering : RtPattern<dyn::IntlRelativeEnUSOp> {
     Location loc = op.getLoc();
     bool parts = op.getParts();
     auto format =
-        parts ? rt.declare(
-                    rw, "tsllvm_icu_relative_parts_en_us", rt.i32(),
-                    {rw.getF64Type(), rt.i32(), rt.i32(), rt.ptr(), rt.ptr()})
-              : rt.declare(rw, "tsllvm_icu_relative_en_us", rt.ptr(),
-                           {rw.getF64Type(), rt.i32(), rt.i32(), rt.ptr()});
+        parts ? TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_relative_parts_en_us)
+              : TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_relative_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, loc, format);
     auto options = op.getOptionsAttr();
     Value flags = rt.constI32(rw, loc, options ? options.getInt() : 0);
@@ -329,8 +312,8 @@ struct IntlLocaleTransformLowering : RtPattern<dyn::IntlLocaleTransformOp> {
   LogicalResult matchAndRewrite(dyn::IntlLocaleTransformOp op,
                                 OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto transform = rt.declare(rw, "tsllvm_icu_locale_transform", rt.ptr(),
-                                {rt.ptr(), rt.i32()});
+    auto transform =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_transform);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), transform);
     Value maximize = rt.constI32(rw, op.getLoc(), op.getMaximize());
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_locale_transform",
@@ -344,8 +327,7 @@ struct IntlLocalePropertyLowering : RtPattern<dyn::IntlLocalePropertyOp> {
 
   LogicalResult matchAndRewrite(dyn::IntlLocalePropertyOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
-    auto inspect = rt.declare(rw, "tsllvm_icu_locale_property", rt.i32(),
-                              {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+    auto inspect = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_property);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), inspect);
     Value property = rt.constI32(rw, op.getLoc(), op.getProperty());
     rw.replaceOp(op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_locale_property",
@@ -362,8 +344,7 @@ struct IntlSegmentContainingLowering
                                 OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     auto segment =
-        rt.declare(rw, "tsllvm_icu_segment_containing_en_us", rt.i32(),
-                   {rt.i32(), rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_segment_containing_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), segment);
     rw.replaceOp(op, rt.call(rw, op.getLoc(),
                              "tsllvm_rt_intl_segment_containing_en_us",
@@ -380,16 +361,14 @@ struct IntlListEnUSLowering : RtPattern<dyn::IntlListEnUSOp> {
                                 ConversionPatternRewriter &rw) const override {
     if (op.getParts()) {
       auto format =
-          rt.declare(rw, "tsllvm_icu_list_parts_en_us", rt.i32(),
-                     {rt.ptr(), rt.i32(), rt.i32(), rt.ptr(), rt.ptr()});
+          TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_list_parts_en_us);
       Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
       rw.replaceOp(
           op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_list_parts_en_us",
                       {provider, adaptor.getOptions(), adaptor.getIterable()}));
       return success();
     }
-    auto format = rt.declare(rw, "tsllvm_icu_list_en_us", rt.ptr(),
-                             {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+    auto format = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_list_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), format);
     rw.replaceOp(
         op, rt.call(rw, op.getLoc(), "tsllvm_rt_intl_list_en_us",
@@ -405,8 +384,7 @@ struct IntlDisplayNameEnUSLowering : RtPattern<dyn::IntlDisplayNameEnUSOp> {
                                 OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     auto lookup =
-        rt.declare(rw, "tsllvm_icu_display_name_en_us", rt.i32(),
-                   {rt.i32(), rt.ptr(), rt.i32(), rt.ptr(), rt.ptr()});
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_display_name_en_us);
     Value provider = LLVM::AddressOfOp::create(rw, op.getLoc(), lookup);
     rw.replaceOp(op,
                  rt.call(rw, op.getLoc(), "tsllvm_rt_intl_display_name_en_us",

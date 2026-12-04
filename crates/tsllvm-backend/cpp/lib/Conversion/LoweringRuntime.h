@@ -278,6 +278,13 @@ constexpr RuntimeCallProvider runtimeCallProvider(StringRef symbol) {
           }};
 }
 
+// A native provider whose LLVM signature comes from its C declaration, so the
+// C++ compiler checks the ABI the lowering passes.
+#define TSLLVM_PROVIDER(function)                                              \
+  runtimeCallProvider<decltype(&function)>(#function)
+#define TSLLVM_DECLARE_PROVIDER(rt, builder, function)                         \
+  declareLayout(rt, builder, #function, &function)
+
 template <typename Op> struct RuntimePatternConfig;
 
 #include "RuntimePatterns.inc"

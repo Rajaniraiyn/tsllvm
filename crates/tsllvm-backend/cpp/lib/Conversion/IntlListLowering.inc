@@ -8,11 +8,8 @@ struct IntlListAtLocaleLowering : RtPattern<dyn::IntlListAtLocaleOp> {
     Location loc = op.getLoc();
     bool parts = op.getParts();
     auto format =
-        parts ? rt.declare(rw, "tsllvm_icu_list_parts_at_locale", rt.i32(),
-                           {rt.ptr(), rt.ptr(), rt.i32(), rt.i32(), rt.ptr(),
-                            rt.ptr()})
-              : rt.declare(rw, "tsllvm_icu_list_at_locale", rt.ptr(),
-                           {rt.ptr(), rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+        parts ? TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_list_parts_at_locale)
+              : TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_list_at_locale);
     Value provider = LLVM::AddressOfOp::create(rw, loc, format);
     rw.replaceOp(op, rt.call(rw, loc,
                              parts ? "tsllvm_rt_intl_list_parts_at_locale"

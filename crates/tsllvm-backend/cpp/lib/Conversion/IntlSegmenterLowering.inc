@@ -11,10 +11,10 @@ struct IntlSegmentConfigureLowering : RtPattern<dyn::IntlSegmentConfigureOp> {
     Value granularitySlot = rt.stackArgs(rw, op, ValueRange{undefined});
     if (!granularitySlot)
       return rw.notifyMatchFailure(op, "expected a function body");
-    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
-                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
-    auto resolve = rt.declare(rw, "tsllvm_icu_resolve_segmenter_locale",
-                              rt.ptr(), {rt.ptr(), rt.i64()});
+    auto canonicalize =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_canonicalize);
+    auto resolve =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_resolve_segmenter_locale);
     Value canonicalizer = LLVM::AddressOfOp::create(rw, loc, canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
     Value locale = rt.call(rw, loc, "tsllvm_rt_intl_segment_configure",

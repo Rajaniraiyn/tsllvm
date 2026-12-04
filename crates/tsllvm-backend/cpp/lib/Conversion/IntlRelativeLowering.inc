@@ -11,11 +11,10 @@ struct IntlRelativeConfigureLowering : RtPattern<dyn::IntlRelativeConfigureOp> {
     Value flagsSlot = rt.stackArgs(rw, op, ValueRange{undefined});
     if (!flagsSlot)
       return rw.notifyMatchFailure(op, "expected a function body");
-    auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize",
-                                   rt.i32(), {rt.ptr(), rt.i32(), rt.ptr()});
+    auto canonicalize =
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_canonicalize);
     auto resolve =
-        rt.declare(rw, "tsllvm_icu_resolve_relative_locale", rt.ptr(),
-                   {rt.ptr(), rt.i64(), rt.ptr(), rt.ptr()});
+        TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_resolve_relative_locale);
     Value canonicalizer = LLVM::AddressOfOp::create(rw, loc, canonicalize);
     Value resolver = LLVM::AddressOfOp::create(rw, loc, resolve);
     Value locale = rt.call(rw, loc, "tsllvm_rt_intl_relative_configure",
@@ -36,12 +35,9 @@ struct IntlRelativeAtLocaleLowering : RtPattern<dyn::IntlRelativeAtLocaleOp> {
     Location loc = op.getLoc();
     bool parts = op.getParts();
     auto format =
-        parts ? rt.declare(rw, "tsllvm_icu_relative_parts_at_locale", rt.i32(),
-                           {rt.ptr(), rw.getF64Type(), rt.i32(), rt.i32(),
-                            rt.ptr(), rt.ptr()})
-              : rt.declare(
-                    rw, "tsllvm_icu_relative_at_locale", rt.ptr(),
-                    {rt.ptr(), rw.getF64Type(), rt.i32(), rt.i32(), rt.ptr()});
+        parts ? TSLLVM_DECLARE_PROVIDER(rt, rw,
+                                        tsllvm_icu_relative_parts_at_locale)
+              : TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_relative_at_locale);
     Value provider = LLVM::AddressOfOp::create(rw, loc, format);
     rw.replaceOp(op, rt.call(rw, loc,
                              parts ? "tsllvm_rt_intl_relative_parts_at_locale"
