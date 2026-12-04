@@ -604,6 +604,9 @@ fn build_and_run_agree_on_usage_and_input_failures() {
             assert!(String::from_utf8_lossy(&result.stderr).contains(code));
         }
     }
+    let ffi = test.build(&["--script", "--ffi-link", "./libinterop.so"]);
+    assert_eq!(ffi.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&ffi.stderr).contains("error[TSL0001]: --ffi-link"));
     let result = checked(
         test.command()
             .args(["run", "-O0", "-Cvalue-encoding=jsc", "--"])

@@ -232,6 +232,10 @@ pub fn build_timed(
     if is_library {
         library::validate(opts)?;
     }
+    // A script cannot import node:ffi statically, so no open could be linked.
+    if opts.script && !opts.link.ffi_paths.is_empty() {
+        return Err(BuildStage::Usage.error("--ffi-link requires a module input, not --script"));
+    }
     if opts.link.archiver.is_some() && opts.kind != Kind::Staticlib {
         return Err(BuildStage::Usage.error("--archiver requires --kind=staticlib"));
     }

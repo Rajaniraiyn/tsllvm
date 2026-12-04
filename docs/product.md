@@ -89,7 +89,7 @@ except `-Oz`. To isolate one of these optimizations, pass
 `-Xllvm -tsllvm-slp-vectorize=false`, `-Xllvm -tsllvm-loop-vectorize=false`,
 or `-Xllvm -tsllvm-loop-interleave=false`.
 | `-L <dir>`, `-l <lib>`, `-l static=<lib>`, `-l dylib=<lib>` | **(now)** native library search and linking. The qualified forms select `libNAME.a` or `libNAME.so` using GNU-compatible linker flags. |
-| `--ffi-link <path>` | **(now)** use native linker inputs for literal `node:ffi` opens matching this path |
+| `--ffi-link <path>` | **(now)** use native linker inputs for literal `node:ffi` opens matching this path; module inputs only, rejected with `--script` |
 | `--static` / `--dynamic`, `--pie` / `--no-pie` | **(now)** executable link mode. `--static --pie` selects `-static-pie`. `--dynamic` restores the default executable link mode. macOS uses dynamic linking. |
 | `--runtime-link=auto\|bitcode\|precompiled` | **(now)** choose the runtime link mode. Precompiled mode applies to ordinary Linux host executables at `-O0` or `-O2`. |
 | `--gc-sections`, `--strip` | **(now)** split functions/data into sections, prune unused sections at link time, or strip symbols from the executable |
