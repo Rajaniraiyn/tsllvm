@@ -39,7 +39,7 @@ test("allows main fixes and fails open when the Actions API errors", () => {
 
 test("selects checks by changed path and FileCheck fixture dependency", () => {
   const jobs = (paths: string[], filecheckRuns?: string[]) => planCI({ paths, filecheckRuns }).jobs;
-  assert.deepEqual(jobs(["docs/building.md", "research/design/unified-core.md"]), []);
+  assert.deepEqual(jobs(["docs/building.md", "research/design/unified-core.md", "conformance/README.md"]), []);
   assert.deepEqual(jobs(["scripts/test262-exec-case.ts"]), ["test262-exec", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["scripts/test262.ts"]), ["test262-parse", "compiler"]);
   assert.deepEqual(jobs(["conformance/corpus.txt"]), ["compatibility", "intl-provider", "compiler"]);

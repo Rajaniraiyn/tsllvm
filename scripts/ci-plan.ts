@@ -79,7 +79,7 @@ export function planCI({
     reason = forced ? "full CI" : "change detection unavailable";
   } else {
     for (const path of paths) {
-      if (/^(?:(?:docs|research)\/.*|README)\.md$/.test(path)) continue;
+      if (/^(?:(?:docs|research)\/.*|README|conformance\/README)\.md$/.test(path)) continue;
       if (/^scripts\/test262-exec(?:[.-]|$)/.test(path) || path === "conformance/test262-exec.txt") {
         selected.add("test262-exec");
       } else if (path === "scripts/test262.ts" || path === "conformance/test262-parse.txt") {
