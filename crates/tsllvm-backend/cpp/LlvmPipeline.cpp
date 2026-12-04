@@ -9,12 +9,14 @@
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SetVector.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/CFG.h"
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/DerivedTypes.h"
@@ -539,6 +541,62 @@ guardsToKeep(llvm::Module &mod, llvm::Function &guard,
   return kept;
 }
 
+// Where an entry guard's check goes. A check returns the exception token
+// from the function, which is only the same as failing at entry while the
+// function has done nothing observable. So the check moves forward from the
+// guard across instructions without side effects and into blocks that only
+// this path enters. It stops before the first instruction with a side effect
+// (any call) or at a branch to a block with other predecessors. A path that
+// returns first needs no check: the base case of a recursion does not pay.
+// More than a few points fall back to the guard's own position.
+llvm::SmallVector<llvm::Instruction *, 4>
+checkPoints(llvm::Instruction &start) {
+  auto pure = [](llvm::Instruction &inst) {
+    return !inst.mayHaveSideEffects() && !llvm::isa<llvm::CallBase>(inst) &&
+           !llvm::isa<llvm::AllocaInst>(inst);
+  };
+  llvm::SmallVector<llvm::Instruction *, 4> points;
+  llvm::SmallVector<llvm::Instruction *, 8> work{&start};
+  llvm::SmallPtrSet<llvm::BasicBlock *, 8> seen{start.getParent()};
+  while (!work.empty()) {
+    llvm::Instruction *inst = work.pop_back_val();
+    while (!inst->isTerminator() && pure(*inst))
+      inst = inst->getNextNode();
+    if (!inst->isTerminator()) {
+      points.push_back(inst);
+    } else if (llvm::isa<llvm::BranchInst, llvm::SwitchInst>(inst)) {
+      llvm::SmallVector<llvm::BasicBlock *, 4> next;
+      bool join = false;
+      for (llvm::BasicBlock *successor : llvm::successors(inst)) {
+        // A shared return block that does nothing else needs no check.
+        if (llvm::isa<llvm::ReturnInst, llvm::UnreachableInst>(
+                successor->getTerminator()) &&
+            llvm::all_of(
+                llvm::make_range(successor->getFirstNonPHIIt(),
+                                 successor->getTerminator()->getIterator()),
+                pure))
+          continue;
+        if (successor->getSinglePredecessor() != inst->getParent() ||
+            !seen.insert(successor).second)
+          join = true;
+        else
+          next.push_back(successor);
+      }
+      // A join or loop: check before leaving this block.
+      if (join)
+        points.push_back(inst);
+      else
+        for (llvm::BasicBlock *successor : next)
+          work.push_back(&*successor->getFirstNonPHIIt());
+    } else if (!llvm::isa<llvm::ReturnInst, llvm::UnreachableInst>(inst)) {
+      points.push_back(inst);
+    }
+    if (points.size() > 2 || seen.size() > 16)
+      return {&start};
+  }
+  return points;
+}
+
 // Stack guards stay calls through optimization, so inlining a guarded
 // function does not copy its check into the caller. A function keeps the
 // first guard of its entry block only if guardsToKeep chose it. A kept guard
@@ -598,8 +656,6 @@ void expandStackGuards(llvm::Module &mod, bool executable, bool wholeProgram) {
               test->getOperand(test->getOperand(0) == kept ? 1 : 0));
     if (kept && inlineCheck && token &&
         fn->getReturnType() == token->getType()) {
-      llvm::BasicBlock *head = kept->getParent();
-      llvm::BasicBlock *body = head->splitBasicBlock(kept, "stack.ok");
       auto &ctx = fn->getContext();
       auto *slow = llvm::BasicBlock::Create(ctx, "stack.overflow", fn);
       llvm::IRBuilder<> builder(slow);
@@ -607,18 +663,29 @@ void expandStackGuards(llvm::Module &mod, bool executable, bool wholeProgram) {
       auto *thrown = builder.CreateCall(overflowThunk(*overflow, *token));
       thrown->setTailCall();
       builder.CreateRet(thrown);
-
-      head->getTerminator()->eraseFromParent();
-      builder.SetInsertPoint(head);
-      auto *address = builder.CreateThreadLocalAddress(limit);
-      auto *bound = builder.CreateLoad(limit->getValueType(), address);
-      auto *stack = builder.CreateIntrinsic(llvm::Intrinsic::stackaddress,
-                                            {builder.getPtrTy()}, {});
-      auto *below = builder.CreateICmpULT(
-          builder.CreatePtrToInt(stack, bound->getType()), bound);
-      builder.CreateCondBr(below, slow, body,
-                           llvm::MDBuilder(ctx).createUnlikelyBranchWeights());
+      // The guard's own exception test folds away first.
+      llvm::BasicBlock *entry = kept->getParent();
+      llvm::Instruction *before = kept->getPrevNode();
+      llvm::erase(calls, kept);
+      dropStackGuard(*kept);
+      llvm::Instruction &start =
+          before ? *before->getNextNode() : entry->front();
       kept = nullptr;
+      for (llvm::Instruction *point : checkPoints(start)) {
+        llvm::BasicBlock *head = point->getParent();
+        llvm::BasicBlock *body = head->splitBasicBlock(point, "stack.ok");
+        head->getTerminator()->eraseFromParent();
+        builder.SetInsertPoint(head);
+        auto *address = builder.CreateThreadLocalAddress(limit);
+        auto *bound = builder.CreateLoad(limit->getValueType(), address);
+        auto *stack = builder.CreateIntrinsic(llvm::Intrinsic::stackaddress,
+                                              {builder.getPtrTy()}, {});
+        auto *below = builder.CreateICmpULT(
+            builder.CreatePtrToInt(stack, bound->getType()), bound);
+        builder.CreateCondBr(
+            below, slow, body,
+            llvm::MDBuilder(ctx).createUnlikelyBranchWeights());
+      }
     }
     for (llvm::CallInst *call : calls)
       if (call != kept)

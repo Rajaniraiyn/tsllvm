@@ -268,6 +268,10 @@ a per-thread limit on entry.
   function that calls out.
 - The kept guard becomes a compare with the thread-local limit and a branch
   to a cold thunk that raises the RangeError and returns the exception token.
+  Failing there must look like failing at entry, so the compare moves forward
+  only across instructions without side effects and into blocks entered from
+  that path alone, and stops before the first call or store. A path that
+  returns first, such as the base case of a recursion, does not check.
   In a Linux x86-64 executable this is `cmp %fs:limit@TPOFF, %rsp; jb thunk`,
   and a frameless function stays frameless.
 - A thread measures its stack before it runs compiled code: `main` and each C
