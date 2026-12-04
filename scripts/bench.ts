@@ -12,6 +12,7 @@ import { programs } from "./corpus-manifest.ts";
 import { stage } from "./corpus.ts";
 import { nodeEnv as env } from "./differential.ts";
 import { ROOT, run } from "./lib.ts";
+import { checkTypedWorkloads } from "./typed-bench.ts";
 
 const { values: opts } = parseArgs({
   options: {
@@ -269,6 +270,9 @@ async function benchmark(file: string, index: number) {
 
 const results = [];
 try {
+  // Typed copies must stay the same program as the JavaScript they annotate.
+  const typedFailures = await checkTypedWorkloads();
+  if (typedFailures.length) throw new Error(typedFailures.join("\n"));
   if (octane.length) {
     const sources = await fetchSource("octane");
     // The drivers call the workloads directly. Keep their registration calls
