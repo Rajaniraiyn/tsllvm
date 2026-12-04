@@ -89,6 +89,14 @@ fn emits_direct_eval_stack_positions_from_original_source() {
 }
 
 #[test]
+fn eval_finally_keeps_the_pending_throw_site() {
+    let source = include_str!("../../../tests/e2e/control/exception-uncaught-eval-finally.cjs");
+    let mlir = compile(source).unwrap();
+    assert!(mlir.contains("dyn.exception_site"), "{mlir}");
+    assert!(mlir.contains("dyn.resume_raise "), "{mlir}");
+}
+
+#[test]
 fn emits_nullish_tests_for_coalescing() {
     let m = compile("function f(x) { return x ?? (x ??= 2); }").unwrap();
     assert_eq!(m.matches("dyn.is_nullish ").count(), 2, "{m}");
