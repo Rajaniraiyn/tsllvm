@@ -178,14 +178,13 @@ static tsv call_site_string(tsv receiver, const uint8_t *site) {
              : TSV_UNDEFINED)                                                  \
   METHOD(getThis, call_site_value(receiver, call_site_receiver_key()))         \
   METHOD(getTypeName, call_site_type(receiver, site))                          \
-  METHOD(isAsync,                                                              \
-         from_bool(stack_site_has_flag(site, TSLLVM_STACK_ASYNC))              \
+  METHOD(isAsync, from_bool(stack_site_has_flag(site, TSLLVM_STACK_ASYNC)))    \
   METHOD(isConstructor,                                                        \
-         from_bool(stack_site_has_flag(site, TSLLVM_STACK_CONSTRUCTOR))        \
+         from_bool(stack_site_has_flag(site, TSLLVM_STACK_CONSTRUCTOR)))       \
   METHOD(isEval, from_bool(stack_site_has_flag(site, TSLLVM_STACK_EVAL)))      \
   METHOD(isNative, TSV_FALSE)                                                  \
   METHOD(isPromiseAll,                                                         \
-         from_bool(stack_site_has_flag(site, TSLLVM_STACK_PROMISE_ALL))        \
+         from_bool(stack_site_has_flag(site, TSLLVM_STACK_PROMISE_ALL)))       \
   METHOD(isToplevel,                                                           \
          from_bool(call_site_value(receiver, call_site_toplevel_key()) !=      \
                    TSV_FALSE))                                                 \
