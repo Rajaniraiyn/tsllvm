@@ -291,7 +291,7 @@ async function benchmark(file: string, index: number, typed?: string) {
       }
       const [annotated, wrong] = compared.map(({ mode, bound }): Comparison =>
         timed.includes(mode) ? comparePaired(paired.get(erased)!, paired.get(mode)!, bound) : identical(bound));
-      gateComparisons.push({ input: forceMiss ? " (forced miss)" : "", encoding, annotated: annotated!, wrong: wrong! });
+      gateComparisons.push({ input: forceMiss ? " (forced miss)" : "", encoding: erased, annotated: annotated!, wrong: wrong! });
     }
   }
   const comparisonMemory = [];
