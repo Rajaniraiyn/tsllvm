@@ -137,19 +137,27 @@ interface Measured {
   maxRssKb?: number;
 }
 
-let confined: boolean | undefined;
-function canConfine(): boolean {
-  if (confined === undefined) {
-    try {
-      execFileSync("sudo", ["-n", "systemd-run", "--scope", "--quiet", "-p", "MemoryMax=64M", "--", "true"],
-        { stdio: "ignore", timeout: 20_000 });
-      confined = true;
-    } catch {
-      confined = false;
+// Scope properties: a hard memory cap without swap, and keep the scope alive after
+// an OOM kill so the wrapper can still record what it measured.
+let confinement: string[] | null | undefined;
+/** Extra scope properties, or null when transient scopes are unavailable. */
+function scopeProperties(): string[] | null {
+  if (confinement === undefined) {
+    confinement = null;
+    for (const extra of [["-p", "OOMPolicy=continue"], []]) {
+      try {
+        execFileSync("sudo", ["-n", "systemd-run", "--scope", "--quiet", "-p", "MemoryMax=64M", "-p", "MemorySwapMax=0", ...extra, "--", "true"],
+          { stdio: "ignore", timeout: 20_000 });
+        confinement = extra;
+        break;
+      } catch { /* try the next property set, or run unconfined */ }
     }
   }
-  return confined;
+  return confinement;
 }
+const canConfine = () => scopeProperties() !== null;
+// Microsecond wall clock and millisecond child CPU from bash, around the timeout.
+const CLOCK = 'f=$1; shift; s=$EPOCHREALTIME; "$@"; c=$?; e=$EPOCHREALTIME; printf "%s %s\\n" "$s" "$e" > "$f"; times >> "$f"; exit $c';
 const TIME = existsSync("/usr/bin/time") ? "/usr/bin/time" : undefined;
 
 let sequence = 0;
@@ -159,13 +167,14 @@ interface Launch {
 }
 
 function launch(cmd: string[], opts: { cwd: string; env: Record<string, string>; seconds: number; memory: string }): Launch {
-  const timeFile = join(tmpdir(), `survey-time-${process.pid}-${sequence++}`);
-  const timed = [...(TIME ? [TIME, "-o", timeFile, "-f", "%e %U %S %M"] : []),
-    "timeout", "-s", "KILL", `${opts.seconds}s`, ...cmd];
+  const timeFile = join(tmpdir(), `survey-time-${process.pid}-${sequence}`);
+  const clockFile = join(tmpdir(), `survey-clock-${process.pid}-${sequence++}`);
+  const timed = [...(TIME ? [TIME, "-o", timeFile, "-f", "%M"] : []),
+    "bash", "-c", CLOCK, "bash", clockFile, "timeout", "-k", "5s", `${opts.seconds}s`, ...cmd];
   const envPairs = Object.entries(opts.env).map(([key, value]) => `${key}=${value}`);
   const argv = canConfine()
     ? ["sudo", "-n", "systemd-run", "--scope", "--quiet", "--collect",
-      "-p", `MemoryMax=${opts.memory}`, "-p", "MemorySwapMax=0", "--",
+      "-p", `MemoryMax=${opts.memory}`, "-p", "MemorySwapMax=0", ...scopeProperties()!, "--",
       "setpriv", `--reuid=${process.getuid!()}`, `--regid=${process.getgid!()}`, "--init-groups",
       "env", "-i", ...envPairs, ...timed]
     : ["env", "-i", ...envPairs, ...timed];
@@ -195,31 +204,32 @@ function launch(cmd: string[], opts: { cwd: string; env: Record<string, string>;
     child.on("close", async (code, signal) => {
       clearTimeout(guard);
       const elapsed = (performance.now() - start) / 1000;
+      const timedOut = code === 124 || ((code === 137 || signal !== null) && elapsed >= opts.seconds - 0.5);
       const result: Measured = {
         code, signal,
         stdout: Buffer.concat(out).toString(),
         stderr: Buffer.concat(err).toString(),
-        timedOut: code === 124 || ((code === 137 || signal === "SIGKILL") && elapsed >= opts.seconds - 0.5),
-        killed: false,
+        timedOut,
+        // The kernel OOM kill (SIGKILL, 137), or systemd stopping the scope (SIGTERM on the wrapper).
+        killed: !timedOut && (code === 137 || signal === "SIGKILL" || signal === "SIGTERM"),
       };
-      result.killed = !result.timedOut && (code === 137 || signal === "SIGKILL");
-      const times = await readFile(timeFile, "utf8").catch(() => "");
-      await rm(timeFile, { force: true });
-      const last = times.trim().split("\n").at(-1)?.split(" ").map(Number);
-      if (last?.length === 4 && last.every(Number.isFinite)) {
-        result.wallS = last[0];
-        result.cpuS = Math.round((last[1]! + last[2]!) * 100) / 100;
-        result.maxRssKb = last[3];
-      } else {
-        result.wallS = Math.round(elapsed * 1000) / 1000;
-      }
+      const [rss, clock] = await Promise.all([timeFile, clockFile].map((file) => readFile(file, "utf8").catch(() => "")));
+      await Promise.all([timeFile, clockFile].map((file) => rm(file, { force: true })));
+      const peak = Number(rss.trim().split("\n").at(-1));
+      if (rss && Number.isFinite(peak)) result.maxRssKb = peak;
+      const [span, , children] = clock.trim().split("\n");
+      const [begin, end] = (span ?? "").split(" ").map(Number);
+      result.wallS = begin && end ? Math.round((end - begin) * 1e6) / 1e6 : Math.round(elapsed * 1000) / 1000;
+      const cpu = (children ?? "").split(" ").map((part) => /^(\d+)m([\d.]+)s$/.exec(part)).filter((m) => m !== null)
+        .reduce((sum, m) => sum + Number(m[1]) * 60 + Number(m[2]), 0);
+      if (children) result.cpuS = Math.round(cpu * 1000) / 1000;
       resolveDone(result);
     });
   });
   return { done, onStdout: (listener) => listeners.push(listener) };
 }
 
-const measure = (cmd: string[], opts: Parameters<typeof launch>[1]) => launch(cmd, opts).done;
+export const measure = (cmd: string[], opts: Parameters<typeof launch>[1]) => launch(cmd, opts).done;
 
 function baseEnv(project: Project): Record<string, string> {
   const env: Record<string, string> = {
@@ -256,20 +266,28 @@ export function blockerKey(diagnostic: string): string {
   return diagnostic
     .replace(/^.*?:\d+:\d+: /, "")
     .replace(/^error(?:\[[A-Z0-9]+\])?: /, "")
-    .replace(/\/[^\s'"`]*\/(node_modules|survey-[^/]+)\//g, "…/$1/")
+    .replace(/\S*\/tsllvm-survey-[^/]+\/[^/]+\//g, "")
+    .replace(/\S*\/node_modules\//g, "node_modules/")
     .slice(0, 200);
 }
 
-export function classifyCompile(m: Measured): { status: CompileStatus; diagnostic?: string } {
+/** Every distinct source diagnostic, so later blockers are visible too. */
+export function allDiagnostics(stderr: string): string[] {
+  const keys = stderr.split("\n").filter((line) => /\berror(?:\[[A-Z0-9]+\])?:/.test(line)).map(blockerKey);
+  return [...new Set(keys)].slice(0, 40);
+}
+
+export function classifyCompile(m: Measured): { status: CompileStatus; diagnostic?: string; diagnostics?: string[] } {
   if (m.timedOut) return { status: "timeout" };
   if (m.killed) return { status: "memory", diagnostic: "killed at the compiler memory limit" };
   if (m.code === 0) return { status: "ok" };
   const diagnostic = firstDiagnostic(m.stderr);
+  const diagnostics = allDiagnostics(m.stderr);
   if (m.signal || (m.code !== null && m.code >= 128) || m.code === 101 || /panicked at/.test(m.stderr))
     return { status: "crash", diagnostic: diagnostic ?? `exit ${m.code ?? m.signal}` };
-  const construct = /not supported yet: (.+)$/m.exec(m.stderr)?.[1];
-  if (construct) return { status: apiPattern.test(construct) ? "node-api" : "unsupported", diagnostic };
-  return { status: "compiler-error", diagnostic: diagnostic ?? `exit ${m.code}` };
+  const construct = diagnostic && /not supported yet: (.+)$/.exec(diagnostic)?.[1];
+  if (construct) return { status: apiPattern.test(construct) ? "node-api" : "unsupported", diagnostic, diagnostics };
+  return { status: "compiler-error", diagnostic: diagnostic ?? `exit ${m.code}`, diagnostics };
 }
 
 export type RunStatus = "match" | "mismatch" | "crash" | "timeout" | "memory";
@@ -310,6 +328,7 @@ interface CompileResult extends Cost {
   encoding: string;
   status: CompileStatus;
   diagnostic?: string;
+  diagnostics?: string[];
   exeBytes?: number;
   strippedBytes?: number;
 }
@@ -608,6 +627,17 @@ export function report(results: ProjectResult[], meta: Record<string, string>): 
     lines.push(`| ${i + 1} | ${cell(blocker)} | ${list[0]!.blockerClass} | ${list.length} | ${list.map((r) => r.id).join(", ")} |`));
   lines.push("");
 
+  const later = Map.groupBy(results.flatMap((r) => (r.compile?.diagnostics ?? []).map((key) => ({ key, id: r.id }))), ({ key }) => key);
+  if (later.size) {
+    lines.push("## Every reported compile diagnostic", "",
+      "Counts projects whose compile reported the diagnostic at any position, not only first.", "",
+      "| Diagnostic | Projects | Which |", "| --- | ---: | --- |");
+    for (const [key, list] of [...later].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).slice(0, 60)) {
+      lines.push(`| ${cell(key)} | ${list.length} | ${list.map(({ id }) => id).join(", ")} |`);
+    }
+    lines.push("");
+  }
+
   lines.push("## Per project", "",
     "| Project | Tier | Packages | Source KiB | Outcome | Compile s | Compile RSS MB | Exe KiB (stripped) | First blocker |",
     "| --- | ---: | ---: | ---: | --- | ---: | ---: | ---: | --- |");
@@ -618,12 +648,12 @@ export function report(results: ProjectResult[], meta: Record<string, string>): 
 
   const perf = results.filter((r) => r.kind === "run" && r.native?.status === "match");
   lines.push("## Matched programs versus Node", "",
-    `Median of ${limits.timingRuns} runs each; single CI runner; GNU time resolution 10 ms.`, "",
+    `Median of ${limits.timingRuns} runs each on one CI runner. Wall time from bash EPOCHREALTIME around the process, CPU (user+sys) from bash times, peak RSS from GNU time.`, "",
     "| Project | Node wall s | Native wall s | Wall ratio | Node CPU s | Native CPU s | Node RSS MB | Native RSS MB | jsc wall s | jsc result |",
     "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |");
   for (const r of perf) {
     const jsc = r.encodings?.[0];
-    lines.push(`| ${r.id} | ${fmt(r.node?.wallS)} | ${fmt(r.native?.wallS)} | ${ratio(r.native?.wallS, r.node?.wallS)} | ${fmt(r.node?.cpuS)} | ${fmt(r.native?.cpuS)} | ${mb(r.node?.maxRssKb)} | ${mb(r.native?.maxRssKb)} | ${fmt(jsc?.run?.wallS)} | ${jsc ? (jsc.status === "ok" ? jsc.run?.status ?? "" : `compile ${jsc.status}`) : ""} |`);
+    lines.push(`| ${r.id} | ${fmt(r.node?.wallS, 3)} | ${fmt(r.native?.wallS, 3)} | ${ratio(r.native?.wallS, r.node?.wallS)} | ${fmt(r.node?.cpuS, 3)} | ${fmt(r.native?.cpuS, 3)} | ${mb(r.node?.maxRssKb)} | ${mb(r.native?.maxRssKb)} | ${fmt(jsc?.run?.wallS, 3)} | ${jsc ? (jsc.status === "ok" ? jsc.run?.status ?? "" : `compile ${jsc.status}`) : ""} |`);
   }
   lines.push("");
 
@@ -645,7 +675,7 @@ export function report(results: ProjectResult[], meta: Record<string, string>): 
     for (const r of threads) {
       const base = r.threads![0]!;
       for (const t of r.threads!) {
-        lines.push(`| ${r.id} | ${t.workers} | ${fmt(t.node?.wallS)} | ${ratio(base.node?.wallS, t.node?.wallS)} | ${fmt(t.native?.wallS)} | ${ratio(base.native?.wallS, t.native?.wallS)} |`);
+        lines.push(`| ${r.id} | ${t.workers} | ${fmt(t.node?.wallS, 3)} | ${ratio(base.node?.wallS, t.node?.wallS)} | ${fmt(t.native?.wallS, 3)} | ${ratio(base.native?.wallS, t.native?.wallS)} |`);
       }
     }
     lines.push("");
@@ -653,12 +683,12 @@ export function report(results: ProjectResult[], meta: Record<string, string>): 
   const long = results.filter((r) => r.long);
   if (long.length) {
     lines.push("## Long-running behaviour", "", "RSS growth is peak RSS at scale 10 over scale 1. Throughput is scale units per second at scale 10.", "",
-      "| Project | Engine | Wall s x1 | Wall s x10 | RSS MB x1 | RSS MB x10 | RSS growth | Units/s x10 |", "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
+      "| Project | Engine | Wall s x1 | Wall s x10 | RSS MB x1 | RSS MB x10 | RSS growth | Units/s x10 | Status x10 |", "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |");
     for (const r of long) {
       for (const engine of ["node", "native"] as const) {
         const [one, ten] = [r.long![0]?.[engine], r.long![1]?.[engine]];
         if (!one && !ten) continue;
-        lines.push(`| ${r.id} | ${engine} | ${fmt(one?.wallS)} | ${fmt(ten?.wallS)} | ${mb(one?.maxRssKb)} | ${mb(ten?.maxRssKb)} | ${ratio(ten?.maxRssKb, one?.maxRssKb)} | ${ten?.wallS ? fmt(10 / ten.wallS, 1) : ""} |`);
+        lines.push(`| ${r.id} | ${engine} | ${fmt(one?.wallS)} | ${fmt(ten?.wallS)} | ${mb(one?.maxRssKb)} | ${mb(ten?.maxRssKb)} | ${ratio(ten?.maxRssKb, one?.maxRssKb)} | ${ten?.wallS ? fmt(10 / ten.wallS, 1) : ""} | ${engine === "native" ? (ten as { status?: string } | undefined)?.status ?? "" : ""} |`);
       }
     }
     lines.push("");
@@ -718,7 +748,7 @@ async function main() {
   const [index, count] = parseShard(values.shard!, "--shard");
   const mine = values.project?.length ? selected : assign(selected, count)[index - 1]!;
   const compiler = resolve(values.tsllvm!);
-  console.log(`confined: ${canConfine()}, GNU time: ${TIME !== undefined}, projects: ${mine.map(({ id }) => id).join(", ")}`);
+  console.log(`confined: ${JSON.stringify(scopeProperties())}, GNU time: ${TIME !== undefined}, projects: ${mine.map(({ id }) => id).join(", ")}`);
   const work = await mkdtemp(join(tmpdir(), "tsllvm-survey-"));
   const results: ProjectResult[] = [];
   try {

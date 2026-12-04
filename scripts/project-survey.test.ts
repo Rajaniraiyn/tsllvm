@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test } from "node:test";
 import { ROOT } from "./lib.ts";
-import { assign, blockerKey, classifyCompile, compareRuns } from "./project-survey.ts";
+import { assign, blockerKey, classifyCompile, compareRuns, measure } from "./project-survey.ts";
 import { projects } from "./project-survey-manifest.ts";
 
 const measured = (fields: Partial<Parameters<typeof classifyCompile>[0]>) =>
@@ -40,4 +40,15 @@ test("every project has a driver and a lock entry, and shards cover each once", 
   const shards = assign(projects, 8);
   assert.deepEqual(shards.flat().map(({ id }) => id).sort(), projects.map(({ id }) => id).sort());
   assert.ok(shards.every((shard) => shard.filter(({ stretch }) => stretch).length <= 1));
+});
+
+test("measures wall time, CPU time and exit status, and enforces the timeout", async () => {
+  const opts = { cwd: ROOT, env: { PATH: process.env.PATH ?? "/usr/bin:/bin" }, seconds: 1, memory: "256M" };
+  const quick = await measure(["sh", "-c", "sleep 0.05; echo out; exit 3"], opts);
+  assert.equal(quick.code, 3);
+  assert.equal(quick.stdout, "out\n");
+  assert.ok(quick.wallS! >= 0.05 && quick.wallS! < 0.9, `wall ${quick.wallS}`);
+  assert.ok(quick.cpuS !== undefined && quick.cpuS < 0.5);
+  const slow = await measure(["sleep", "5"], opts);
+  assert.ok(slow.timedOut && !slow.killed);
 });
