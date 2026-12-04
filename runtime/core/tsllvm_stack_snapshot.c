@@ -314,8 +314,7 @@ static void capture_frame_names(tsstack_snapshot_frame *frame) {
   }
   frame->name = name;
   if (!is_object(receiver) || is_proxy(receiver) || receiver == realm_global ||
-      (tsllvm_source_read_u32(frame->site + TSLLVM_STACK_FLAGS) &
-       TSLLVM_STACK_CONSTRUCTOR))
+      stack_site_has_flag(frame->site, TSLLVM_STACK_CONSTRUCTOR))
     return;
 
   tsstr *key = as_str(name);

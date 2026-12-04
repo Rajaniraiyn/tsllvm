@@ -55,9 +55,9 @@ const uint8_t *TSLLVM_NULLABLE tsllvm_rt_stack_site_at(uint64_t depth) {
   return frame ? frame->site : NULL;
 }
 
-static bool stack_site_is_combinator(const uint8_t *TSLLVM_NONNULL site) {
-  return (tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &
-          TSLLVM_STACK_COMBINATOR) != 0;
+static bool stack_site_has_flag(const uint8_t *TSLLVM_NONNULL site,
+                                uint32_t flag) {
+  return (tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) & flag) != 0;
 }
 
 static tsv format_promise_frame(const uint8_t *TSLLVM_NONNULL site,
