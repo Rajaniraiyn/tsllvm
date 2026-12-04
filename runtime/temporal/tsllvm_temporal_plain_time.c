@@ -177,8 +177,9 @@ TIME_NATIVE(call) {
 
 TIME_NATIVE(construct) {
   double fields[TIME_FIELD_COUNT] = {0};
+  // The constructor treats an undefined argument as 0.
   for (size_t i = 0; i < TIME_FIELD_COUNT && i < count; i++)
-    if (!temporal_integer(args[i], &fields[i]))
+    if (args[i] != TSV_UNDEFINED && !temporal_integer(args[i], &fields[i]))
       return TSV_EXCEPTION;
   PlainTime *time = temporal_time_regulate(fields, ArithmeticOverflow_Reject);
   if (!time)
