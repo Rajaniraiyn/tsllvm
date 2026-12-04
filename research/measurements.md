@@ -726,3 +726,61 @@ Patterns with many capture, counter and lookaround registers and lazy or
 nested quantifiers are 15–31x slower. Unanchored scans (`[<>"']…`, `\|/g`)
 are 10–19x slower: the search loop calls the matcher at every start position
 and clears all registers each time, with no first-unit filter.
+
+### Loop clobbers and constant-argument sites
+
+[Run 47381139511](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47381139511), on a newer main than the tables above. The totals moved with main: 84.8% inlined, 13.6% general.
+
+General sites whose arguments are all constants after optimization. These are candidates for folding or build-time execution, where the entry is idempotent:
+
+| Entry point | Constant-argument general sites | General | Memory |
+| --- | ---: | ---: | --- |
+| `tsllvm_rt_realm_get` | 2110 | 2116 | any |
+| `tsllvm_rt_throw_error` | 295 | 295 | any |
+| `tsllvm_rt_regexp_new` | 14 | 14 | any |
+| `tsllvm_rt_builtin_tty` | 10 | 5 | any |
+| `tsllvm_rt_cell` | 8 | 18 | any |
+| `tsllvm_rt_builtin_url` | 4 | 2 | any |
+| `tsllvm_rt_unary_tonumeric` | 3 | 744 | any |
+| `tsllvm_rt_builtin_fs` | 2 | 2 | any |
+| `tsllvm_rt_truthy` | 1 | 5413 | read |
+
+There are 6 such sites across all three sets. So folding candidates among general sites have partly constant arguments, such as a constant key with an unknown receiver, not all-constant ones.
+
+Calls that may write memory inside loops of program code, on hot paths. LICM and GVN must assume each one clobbers every load in its loop. The last column lists what the callee's body calls that LLVM cannot see through:
+
+| Callee | Calls in loops | Memory | Opaque calls in its body |
+| --- | ---: | --- | --- |
+| `rx_character_class` | 2095 | any | – |
+| `(indirect)` | 1957 | – | – |
+| `tsllvm_rt_invoke_not_callable` | 1933 | any | – |
+| `tsllvm_rt_object_get` | 1089 | any | `bcmp` |
+| `compare_lt_slow` | 986 | any | – |
+| `tsllvm_rt_invoke` | 526 | any | `(indirect)` |
+| `big_box` | 517 | any | – |
+| `big_add` | 511 | any | `calloc`, `free` |
+| `tsllvm_rt_object_set_literal` | 484 | any | – |
+| `rx_first_visit` | 440 | any | `calloc` |
+| `numeric_sub_slow` | 432 | any | – |
+| `assign_property` | 409 | any | – |
+| `object_set_number_key` | 383 | any | – |
+| `typed_array_write` | 376 | any | – |
+| `array_push` | 254 | any | – |
+| `add_slow` | 248 | any | – |
+| `compare_ge_slow` | 192 | any | – |
+| `compare_gt_slow` | 192 | any | – |
+| `str_concat` | 192 | any | `getenv` |
+| `define_own_or_throw` | 163 | any | `snprintf` |
+
+Most of these writes are real, not missing attributes:
+
+- The `_slow` arithmetic and comparison paths can run user code (`valueOf`, getters, proxies).
+- `rx_*` is the RegExp matcher.
+- The remaining calls write objects, elements or strings.
+
+Declared attributes would have to be false to remove them. Two exceptions:
+
+- `tsllvm_rt_invoke_not_callable` raises a TypeError but is not marked cold, so it counts as hot in 1,933 loop calls.
+- `str_concat` reaches `getenv` through a lazily cached option.
+
+For the rest, the lever is loop versioning ([#1071](https://github.com/Rajaniraiyn/tsllvm/issues/1071)): guard the loop on number or plain-object operands, so that the slow calls are not in the fast loop.
