@@ -6,8 +6,7 @@ struct IntlLocaleValuesLowering : RtPattern<dyn::IntlLocaleValuesOp> {
   LogicalResult matchAndRewrite(dyn::IntlLocaleValuesOp op, OpAdaptor adaptor,
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
-    auto values = rt.declare(rw, "tsllvm_icu_locale_values", rt.i32(),
-                             {rt.ptr(), rt.i32(), rt.i32(), rt.ptr()});
+    auto values = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_values);
     Value provider = LLVM::AddressOfOp::create(rw, loc, values);
     Value query = rt.constI32(rw, loc, op.getQuery());
     rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_intl_locale_values",
@@ -23,10 +22,10 @@ struct IntlLocaleInfoLowering : RtPattern<dyn::IntlLocaleInfoOp> {
                                 ConversionPatternRewriter &rw) const override {
     Location loc = op.getLoc();
     bool week = op.getWeek();
-    auto provider = week ? rt.declare(rw, "tsllvm_icu_locale_week", rt.i32(),
-                                      {rt.ptr(), rt.ptr()})
-                         : rt.declare(rw, "tsllvm_icu_locale_text_direction",
-                                      rt.i32(), {rt.ptr()});
+    auto provider =
+        week
+            ? TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_week)
+            : TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_text_direction);
     Value entry = LLVM::AddressOfOp::create(rw, loc, provider);
     rw.replaceOp(op, rt.call(rw, loc,
                              week ? "tsllvm_rt_intl_locale_week_info"

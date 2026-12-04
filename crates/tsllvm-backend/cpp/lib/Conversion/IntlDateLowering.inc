@@ -1,15 +1,13 @@
 static SmallVector<Value>
 date_configuration_providers(Runtime &rt, ConversionPatternRewriter &rw,
                              Location loc) {
-  auto canonicalize = rt.declare(rw, "tsllvm_icu_locale_canonicalize", rt.i32(),
-                                 {rt.ptr(), rt.i32(), rt.ptr()});
+  auto canonicalize =
+      TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_locale_canonicalize);
   auto locale =
-      rt.declare(rw, "tsllvm_icu_configure_date_locale", rt.ptr(),
-                 {rt.ptr(), rt.i64(), rt.ptr(), rt.ptr(), rt.ptr(), rt.ptr()});
-  auto zone = rt.declare(rw, "tsllvm_icu_resolve_date_zone", rt.i32(),
-                         {rt.ptr(), rt.i32(), rt.ptr()});
+      TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_configure_date_locale);
+  auto zone = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_resolve_date_zone);
   auto prime =
-      rt.declare(rw, "tsllvm_icu_date_prime_default_zone", rt.i32(), {});
+      TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_prime_default_zone);
   SmallVector<Value> providers;
   for (auto descriptor : {canonicalize, locale, zone, prime})
     providers.push_back(LLVM::AddressOfOp::create(rw, loc, descriptor));
@@ -18,26 +16,19 @@ date_configuration_providers(Runtime &rt, ConversionPatternRewriter &rw,
 
 static Value date_options_provider(Runtime &rt, ConversionPatternRewriter &rw,
                                    Location loc) {
-  auto format = rt.declare(rw, "tsllvm_icu_date_with_options", rt.ptr(),
-                           {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
-                            rw.getF64Type(), rt.ptr()});
+  auto format = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_with_options);
   return LLVM::AddressOfOp::create(rw, loc, format);
 }
 
 static Value date_parts_provider(Runtime &rt, ConversionPatternRewriter &rw,
                                  Location loc) {
-  auto parts = rt.declare(rw, "tsllvm_icu_date_parts", rt.i32(),
-                          {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
-                           rw.getF64Type(), rt.ptr(), rt.ptr()});
+  auto parts = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_parts);
   return LLVM::AddressOfOp::create(rw, loc, parts);
 }
 
 static Value date_range_provider(Runtime &rt, ConversionPatternRewriter &rw,
                                  Location loc) {
-  auto range = rt.declare(rw, "tsllvm_icu_date_range", rt.i32(),
-                          {rt.ptr(), rt.ptr(), rt.i32(), rt.ptr(), rt.i32(),
-                           rw.getF64Type(), rw.getF64Type(), rt.i32(), rt.ptr(),
-                           rt.ptr()});
+  auto range = TSLLVM_DECLARE_PROVIDER(rt, rw, tsllvm_icu_date_range);
   return LLVM::AddressOfOp::create(rw, loc, range);
 }
 
