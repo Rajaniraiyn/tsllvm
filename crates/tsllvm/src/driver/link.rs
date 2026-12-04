@@ -46,6 +46,14 @@ pub(super) fn executable(
     requirements: NativeRequirements,
     library_name: Option<&OsStr>,
 ) -> Result<(), BuildError> {
+    let runtime_object = match runtime_object {
+        Some(_) if requirements.temporal_runtime => {
+            Some(runtime::temporal_object(opts).ok_or_else(|| {
+                BuildStage::Link.error("Temporal requires the precompiled Temporal runtime")
+            })?)
+        }
+        object => object,
+    };
     let runtime = runtime_object
         .filter(|_| requirements.precompiled_runtime)
         .map(|bytes| {

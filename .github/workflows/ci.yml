@@ -384,10 +384,17 @@ jobs:
   test262-intl:
     needs: [plan, compiler, intl-provider]
     if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'test262-intl')
+    # Temporal intl402 cases compile at -O2 in several seconds each, so split
+    # the sample to keep each partition inside the execution budget.
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1/2, 2/2]
     uses: ./.github/workflows/run-test262-exec.yml
     with:
       shard: 1/4
-      report: pr-intl
+      partition: ${{ matrix.partition }}
+      report: pr-intl-${{ strategy.job-index }}
       prefix: intl402/
       intl-provider: true
 

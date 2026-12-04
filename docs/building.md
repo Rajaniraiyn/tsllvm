@@ -121,6 +121,17 @@ When adding or dropping a patch, update the patch list in
 checkouts stay at their recorded pins. Ryu and fast_float use upstream
 sources without patches.
 
+The Temporal provider builds from the pinned `temporal_capi` source using
+`mise run build:temporal`. The task applies the patch in a fresh copy and
+uses the pinned Rust dependencies. `mise run build` and
+`mise run build:release` embed its LLVM bitcode in the compiler. A direct
+Cargo build can set `TSLLVM_TEMPORAL_BITCODE` to that absolute path to
+include the provider. Whole-runtime bitcode builds link the provider
+bitcode only for applications with observable Temporal. Precompiled-runtime
+builds of those applications link a second precompiled runtime object that
+contains the Temporal adapter and the provider compiled to native code;
+other applications keep the plain precompiled object.
+
 ## ICU oracle data
 
 The Intl provider uses the ICU common-data version bundled in the Node

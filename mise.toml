@@ -46,11 +46,17 @@ env._.path = "{% if tools.mlir %}{{ tools.mlir.path }}/bin{% endif %}"
 [tasks.build]
 extends = "llvm"
 description = "Build the compiler, tsllvm-opt, and the standalone RegExp archive into target/ci/"
-depends = ["deps:submodules"]
+depends = ["build:temporal"]
+env.TSLLVM_TEMPORAL_BITCODE = "{{ config_root }}/target/temporal/tsllvm_temporal.bc"
 run = [
   "cargo build --profile ci --locked -p tsllvm -p tsllvm-backend",
   "cargo rustc --profile ci --locked -p tsllvm-regexp --features native --crate-type staticlib",
 ]
+
+[tasks."build:temporal"]
+description = "Build the pinned Temporal C API as LLVM bitcode"
+depends = ["deps:submodules"]
+run = "node scripts/temporal-provider.ts target/temporal/tsllvm_temporal.bc"
 
 [tasks."deps:submodules"]
 description = "Initialize pinned third-party sources"
@@ -285,7 +291,8 @@ run = "node scripts/fuzz.ts"
 [tasks."build:release"]
 extends = "llvm"
 description = "Build tsllvm with LLVM, MLIR and (on Linux) the RegExp frontend linked into the compiler"
-depends = ["deps:submodules"]
+depends = ["build:temporal"]
+env.TSLLVM_TEMPORAL_BITCODE = "{{ config_root }}/target/temporal/tsllvm_temporal.bc"
 env.TSLLVM_EMBED_REGEXP = '{% if os() == "linux" %}{{ config_root }}/target/release/libtsllvm_regexp.a{% endif %}'
 run = [
   '{% if os() == "linux" %}cargo rustc --release --locked -p tsllvm-regexp --features native --crate-type staticlib{% endif %}',

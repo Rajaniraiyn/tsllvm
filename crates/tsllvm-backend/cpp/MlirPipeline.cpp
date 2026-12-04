@@ -89,23 +89,37 @@ int compileProgram(llvm::StringRef mlirText, const RuntimeBitcode &bitcode,
   timer.finish();
   const bool emitsLLVM =
       opts.llvmIR || opts.bitcode || opts.assembly || opts.object;
-  const bool separateRuntime = opts.flags & TsllvmSeparateRuntime;
   const bool closedWorld =
       !opts.pipeline &&
       !(opts.flags & (TsllvmKeepBuiltins | TsllvmFlushNativeStdio));
+  const auto temporal = emitsLLVM
+                            ? collectTemporalLinkDemand(*module, closedWorld)
+                            : TemporalLinkDemand{};
+  if (temporal.named && !bitcode.temporal.size)
+    return fail(error,
+                std::string("Temporal requires provider bitcode for target ") +
+                    (opts.target ? opts.target : "host"));
+  const bool linkTemporal = temporal.required && bitcode.temporal.size;
+  // A precompiled runtime build links the runtime variant that carries the
+  // native Temporal provider.
+  const bool separateRuntime = opts.flags & TsllvmSeparateRuntime;
   bool regexpRequired = true;
   const bool pruneRuntime = emitsLLVM && !separateRuntime && closedWorld;
   if (emitsLLVM && decimalPolicy == DecimalPolicy::FastFloat &&
       (separateRuntime || !bitcode.decimal.size))
     return fail(error, "fast-float requires host runtime bitcode");
-  const auto initialDemand = collectInitialLinkDemand(
+  auto initialDemand = collectInitialLinkDemand(
       *module, pruneRuntime, pruneRuntime && opts.optLevel, closedWorld,
       emitsLLVM, emitsLLVM && (opts.flags & TsllvmVerbose));
+  initialDemand.bindings[TSLLVM_REALM_Temporal] = linkTemporal;
+  initialDemand.features = (initialDemand.features & ~TSLLVM_LINK_TEMPORAL) |
+                           (linkTemporal ? TSLLVM_LINK_TEMPORAL : 0);
   PrimitiveLocaleDemand primitiveLocaleDemand;
   if (requirements) {
     *requirements = initialDemand.normalization ? TsllvmLink_normalization : 0;
     if (separateRuntime)
-      *requirements |= TsllvmLink_precompiled_runtime;
+      *requirements |= TsllvmLink_precompiled_runtime |
+                       (linkTemporal ? TsllvmLink_temporal_runtime : 0);
   }
 
   const auto tripleAttr = mlir::LLVM::LLVMDialect::getTargetTripleAttrName();

@@ -74,6 +74,7 @@ LINK_REQUIREMENT(intl_plural_locale, 16)
 LINK_REQUIREMENT(intl_segmenter_locale, 17)
 LINK_REQUIREMENT(intl_display_locale, 18)
 LINK_REQUIREMENT(intl_locale_values, 19)
+LINK_REQUIREMENT(temporal_runtime, 29)
 LINK_REQUIREMENT(precompiled_runtime, 30)
 LINK_REQUIREMENT(regexp_compiler, 31)
 

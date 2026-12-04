@@ -476,6 +476,12 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
       return fail(error, "linking the decimal parser failed: " +
                              llvm::toString(std::move(err)));
   }
+  if (!separateRuntime && (linkFeatures & TSLLVM_LINK_TEMPORAL)) {
+    if (auto err = linkProvider(bitcode.temporal.data, bitcode.temporal.size,
+                                "tsllvm_temporal.bc"))
+      return fail(error, "linking the Temporal provider failed: " +
+                             llvm::toString(std::move(err)));
+  }
   const bool library = opts.flags & TsllvmLibrary;
   if (opts.flags & (TsllvmDebugLineTables | TsllvmDebugFull))
     anchorRuntimeEntryDebugInfo(*mod);

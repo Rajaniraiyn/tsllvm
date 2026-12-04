@@ -53,7 +53,13 @@
 #endif
 
 #ifndef TSLLVM_CONSOLE_COMPILER
+#if defined(TSLLVM_PRECOMPILED_RUNTIME) && defined(TSLLVM_WITH_TEMPORAL)
+// Only programs with Temporal demand link this precompiled variant.
+RT_HIDDEN uint32_t tsllvm_rt_link_features =
+    TSLLVM_LINK_ALL | TSLLVM_LINK_TEMPORAL;
+#else
 RT_HIDDEN uint32_t tsllvm_rt_link_features = TSLLVM_LINK_ALL;
+#endif
 #define RT_LINKED(feature) ((tsllvm_rt_link_features & (feature)) != 0)
 #else
 #define RT_LINKED(feature) true
@@ -1317,6 +1323,7 @@ static tsstr *decode_utf8(const uint8_t *bytes, size_t length) {
 #include "strings/tsllvm_text_encoder.c"
 #include "strings/tsllvm_text_decoder.c"
 #endif
+#include "temporal/tsllvm_temporal.c"
 #include "core/tsllvm_registry.c"
 #ifndef TSLLVM_CONSOLE_COMPILER
 #include "objects/tsllvm_stable_own_data.c"

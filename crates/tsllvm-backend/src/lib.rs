@@ -20,6 +20,9 @@ pub static SIMDUTF_BITCODE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ts
 pub static FAST_FLOAT_BITCODE: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_decimal.bc"));
 
+pub static TEMPORAL_BITCODE: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_temporal.bc"));
+
 pub const RUNTIME_SOURCES: &[(&str, &[u8])] =
     include!(concat!(env!("OUT_DIR"), "/runtime_sources.rs"));
 pub const LLVM_MAJOR: &str = env!("TSLLVM_LLVM_MAJOR");
@@ -72,6 +75,20 @@ pub fn runtime_object(encoding: ValueEncoding) -> &'static [u8] {
     match encoding {
         ValueEncoding::Nanbox => include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox.o")),
         ValueEncoding::Jsc => include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_jsc.o")),
+    }
+}
+
+/// The precompiled runtime with the Temporal adapter and provider, or empty
+/// when the compiler was built without the provider.
+#[cfg(target_os = "linux")]
+pub fn temporal_runtime_object(encoding: ValueEncoding) -> &'static [u8] {
+    match encoding {
+        ValueEncoding::Nanbox => {
+            include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_nanbox_temporal.o"))
+        }
+        ValueEncoding::Jsc => {
+            include_bytes!(concat!(env!("OUT_DIR"), "/tsllvm_rt_jsc_temporal.o"))
+        }
     }
 }
 
@@ -147,6 +164,8 @@ unsafe extern "C" {
         simdutf_len: usize,
         decimal: *const c_char,
         decimal_len: usize,
+        temporal: *const c_char,
+        temporal_len: usize,
         options: *const CompileOptionsV1,
         timings: *mut PhaseTimings,
         requirements: *mut u32,
@@ -238,6 +257,7 @@ pub fn compile_timed(
         RuntimeBitcode {
             core: runtime.0,
             simdutf: runtime.1,
+            temporal: &[],
             fast_float: if host_decimal {
                 FAST_FLOAT_BITCODE
             } else {
@@ -254,6 +274,7 @@ pub struct RuntimeBitcode<'a> {
     pub core: &'a [u8],
     pub simdutf: &'a [u8],
     pub fast_float: &'a [u8],
+    pub temporal: &'a [u8],
 }
 
 pub fn compile_timed_with_providers(
@@ -368,6 +389,8 @@ pub fn compile_timed_with_providers(
             runtime.simdutf.len(),
             runtime.fast_float.as_ptr().cast(),
             runtime.fast_float.len(),
+            runtime.temporal.as_ptr().cast(),
+            runtime.temporal.len(),
             &options,
             timings.map_or(std::ptr::null_mut(), std::ptr::from_mut),
             &mut requirements,

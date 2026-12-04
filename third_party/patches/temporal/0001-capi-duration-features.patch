@@ -1,0 +1,18 @@
+From cf438717313d53c70591b79cbd5307daa2acc226 Mon Sep 17 00:00:00 2001
+From: Rajaniraiyn <rajaniraiyn@gmail.com>
+Date: Thu, 3 Dec 2026 18:37:55 +0530
+Subject: [PATCH] Expose JS duration representation through the C API feature
+ set
+
+---
+ temporal_capi/Cargo.toml | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/temporal_capi/Cargo.toml b/temporal_capi/Cargo.toml
+index f9d9f1a..97a2297 100644
+--- a/temporal_capi/Cargo.toml
++++ b/temporal_capi/Cargo.toml
+@@ -31,2 +31,3 @@ zoneinfo64 = { workspace = true, optional = true }
+ [features]
++float64_representable_durations = ["temporal_rs/float64_representable_durations"]
+ compiled_data = ["temporal_rs/compiled_data"]

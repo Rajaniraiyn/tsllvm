@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use sha2::{Digest, Sha256};
-use tsllvm_backend::{LLVM_MAJOR, RUNTIME_SOURCES, RUNTIME_TARGET, runtime_clang};
+use tsllvm_backend::{
+    LLVM_MAJOR, RUNTIME_SOURCES, RUNTIME_TARGET, TEMPORAL_BITCODE, runtime_clang,
+};
 
 use super::{
     BuildError, BuildOptions, BuildStage, Emit, RuntimeLink, Scratch, ValueEncoding, run_tool,
@@ -61,6 +63,20 @@ pub(super) fn separate(opts: &BuildOptions, emit: &[Emit]) -> Option<&'static [u
     #[cfg(not(target_os = "linux"))]
     let _ = (opts, emit);
     None
+}
+
+/// The precompiled runtime variant with the Temporal provider, when built.
+pub(super) fn temporal_object(opts: &BuildOptions) -> Option<&'static [u8]> {
+    #[cfg(target_os = "linux")]
+    return Some(tsllvm_backend::temporal_runtime_object(
+        opts.codegen.value_encoding,
+    ))
+    .filter(|bytes| !bytes.is_empty());
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = opts;
+        None
+    }
 }
 
 pub(super) fn bitcode(opts: &BuildOptions) -> Result<Cow<'static, [u8]>, BuildError> {
@@ -145,6 +161,7 @@ fn compile_bitcode(
             .args(runtime_clang::FLAGS);
         cmd
     };
+    let temporal = host && !TEMPORAL_BITCODE.is_empty();
     let verbose = opts.codegen.verbose;
     let encoding_flag = match opts.codegen.value_encoding {
         ValueEncoding::Nanbox => "-DTSV_USE_JSC=0",
@@ -166,10 +183,14 @@ fn compile_bitcode(
     let mut inputs = Vec::new();
     for (index, source) in runtime_clang::bitcode_sources().enumerate() {
         let input = format!("runtime-{index}.i");
+        let mut preprocess = command();
+        if temporal && source == "tsllvm_rt.c" {
+            preprocess.args(["-DTSLLVM_WITH_TEMPORAL", "-Itemporal-capi"]);
+        }
         run_tool(
             BuildStage::Runtime,
             "preprocess runtime",
-            command().args([
+            preprocess.args([
                 encoding_flag,
                 if host {
                     "-DTSLLVM_WITH_FAST_FLOAT"

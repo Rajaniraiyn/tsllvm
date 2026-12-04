@@ -175,6 +175,32 @@ impl Compiler {
                     .collect::<Vec<_>>()
             });
 
+        let temporal = env::var_os("TSLLVM_TEMPORAL_BITCODE").filter(|path| !path.is_empty());
+        println!("cargo::rerun-if-env-changed=TSLLVM_TEMPORAL_BITCODE");
+        let embedded_temporal = out.join("tsllvm_temporal.bc");
+        if let Some(path) = &temporal {
+            println!("cargo::rerun-if-changed={}", Path::new(path).display());
+            std::fs::copy(path, &embedded_temporal).expect("copy Temporal provider bitcode");
+        } else {
+            std::fs::write(&embedded_temporal, []).expect("write empty Temporal provider");
+        }
+        let temporal_headers = manifest.join("../../third_party/temporal/temporal_capi/bindings/c");
+        println!("cargo::rerun-if-changed={}", temporal_headers.display());
+        let temporal_provider_object =
+            native_common_units
+                .as_ref()
+                .and(temporal.as_ref())
+                .map(|_| {
+                    let object = out.join("tsllvm_temporal.o");
+                    run(Command::new(&self.clang)
+                        .args(["-O2", "-fPIC", "-ffunction-sections", "-fdata-sections"])
+                        .arg("-c")
+                        .arg(&embedded_temporal)
+                        .arg("-o")
+                        .arg(&object));
+                    object
+                });
+
         for (encoding, use_jsc) in [("nanbox", 0), ("jsc", 1)] {
             let compile_runtime = |source| {
                 let mut command = Command::new(&self.clang);
@@ -197,10 +223,15 @@ impl Compiler {
                 .enumerate()
                 .map(|(index, source)| {
                     let unit = out.join(format!("tsllvm_rt_{encoding}_{index}.bc"));
-                    run(compile_runtime(source)
-                        .args(["-emit-llvm", "-DTSLLVM_WITH_FAST_FLOAT"])
-                        .arg("-o")
-                        .arg(&unit));
+                    let mut compile = compile_runtime(source);
+                    compile.args(["-emit-llvm", "-DTSLLVM_WITH_FAST_FLOAT"]);
+                    if temporal.is_some() && source == "tsllvm_rt.c" {
+                        compile
+                            .arg("-DTSLLVM_WITH_TEMPORAL")
+                            .arg("-I")
+                            .arg(&temporal_headers);
+                    }
+                    run(compile.arg("-o").arg(&unit));
                     unit
                 })
                 .collect::<Vec<_>>();
@@ -208,30 +239,69 @@ impl Compiler {
                 .args(units)
                 .arg("-o")
                 .arg(out.join(format!("tsllvm_rt_{encoding}.bc"))));
+            let temporal_runtime = out.join(format!("tsllvm_rt_{encoding}_temporal.o"));
+            std::fs::write(&temporal_runtime, []).expect("write empty Temporal runtime");
             if let Some(units) = &native_common_units {
+                let precompile = |source, unit: PathBuf, with_temporal: bool| {
+                    let mut compile = compile_runtime(source);
+                    compile.args([
+                        "-DTSLLVM_PRECOMPILED_RUNTIME",
+                        "-DTSLLVM_SCALAR_TEXT",
+                        "-fvisibility=hidden",
+                        "-fdata-sections",
+                    ]);
+                    if with_temporal {
+                        compile
+                            .arg("-DTSLLVM_WITH_TEMPORAL")
+                            .arg("-I")
+                            .arg(&temporal_headers);
+                    }
+                    run(compile.arg("-o").arg(&unit));
+                    unit
+                };
                 let encoded_units = runtime_clang::VALUE_ENCODING_SOURCES
                     .iter()
                     .enumerate()
                     .map(|(index, &source)| {
-                        let unit = out.join(format!("tsllvm_rt_{encoding}_{index}.o"));
-                        run(compile_runtime(source)
-                            .args([
-                                "-DTSLLVM_PRECOMPILED_RUNTIME",
-                                "-DTSLLVM_SCALAR_TEXT",
-                                "-fvisibility=hidden",
-                                "-fdata-sections",
-                            ])
-                            .arg("-o")
-                            .arg(&unit));
-                        unit
+                        precompile(
+                            source,
+                            out.join(format!("tsllvm_rt_{encoding}_{index}.o")),
+                            false,
+                        )
                     })
                     .collect::<Vec<_>>();
                 run(Command::new(&self.clang)
                     .args(["-r", "-nostdlib"])
-                    .args(encoded_units)
+                    .args(&encoded_units)
                     .args(units)
                     .arg("-o")
                     .arg(out.join(format!("tsllvm_rt_{encoding}.o"))));
+                // Programs with Temporal demand link this variant instead, so
+                // the provider stays out of every other precompiled link.
+                if let Some(provider) = &temporal_provider_object {
+                    let encoded_units = runtime_clang::VALUE_ENCODING_SOURCES
+                        .iter()
+                        .zip(encoded_units)
+                        .map(|(&source, unit)| {
+                            if source == "tsllvm_rt.c" {
+                                precompile(
+                                    source,
+                                    out.join(format!("tsllvm_rt_{encoding}_temporal_unit.o")),
+                                    true,
+                                )
+                            } else {
+                                unit
+                            }
+                        })
+                        .collect::<Vec<_>>();
+                    run(Command::new(&self.clang)
+                        .args(["-r", "-nostdlib"])
+                        .args(encoded_units)
+                        .args(units)
+                        .arg(provider)
+                        .arg("-o")
+                        .arg(&temporal_runtime));
+                }
             }
         }
 
@@ -246,7 +316,12 @@ impl Compiler {
 
         // Bundle the runtime for foreign builds from the same directory Cargo
         // tracks for the embedded host bitcode.
-        bundle_runtime(&sources.root, &sources.ryu, &out.join("runtime_sources.rs"));
+        bundle_runtime(
+            &sources.root,
+            &sources.ryu,
+            temporal.as_ref().map(|_| temporal_headers.as_path()),
+            &out.join("runtime_sources.rs"),
+        );
         println!("cargo::rustc-env=TSLLVM_LLVM_MAJOR={LLVM_MAJOR}");
 
         let target = if self.sdk.is_some() {
@@ -273,7 +348,7 @@ impl Compiler {
     }
 }
 
-fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
+fn bundle_runtime(runtime: &Path, ryu: &Path, temporal_headers: Option<&Path>, output: &Path) {
     use std::fmt::Write as _;
 
     let icu = runtime.join("icu");
@@ -309,6 +384,18 @@ fn bundle_runtime(runtime: &Path, ryu: &Path, output: &Path) {
         let relative = format!("ryu/{file}");
         let path = ryu.join(&relative);
         writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
+    }
+    if let Some(directory) = temporal_headers {
+        let mut headers: Vec<_> = std::fs::read_dir(directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "h"))
+            .collect();
+        headers.sort();
+        for path in headers {
+            let relative = Path::new("temporal-capi").join(path.file_name().unwrap());
+            writeln!(sources, "    ({relative:?}, include_bytes!({path:?})),").unwrap();
+        }
     }
     sources.push_str("]\n");
     std::fs::write(output, sources).unwrap();

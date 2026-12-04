@@ -1,0 +1,18 @@
+[package]
+name = "tsllvm-temporal-provider"
+version = "0.0.0"
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+temporal_capi = { path = "../temporal/temporal_capi", default-features = false, features = ["float64_representable_durations"] }
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+opt-level = "s"
+
+[workspace]

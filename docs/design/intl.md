@@ -648,6 +648,36 @@ of ICU data and a 5,698-byte locale table. The en-US package uses
 1,294,512 bytes of ICU data and an eight-byte locale table.
 [Node DisplayNames](https://github.com/nodejs/node/blob/v26.13.1/deps/v8/src/objects/js-display-names.cc)
 
+## Temporal
+
+Use the pinned Node 26.13.1 `temporal_capi` version as the native date and time
+kernel. Keep the Temporal namespace and each constructor as ordinary realm
+values, with the existing constructor, accessor and internal-slot handling.
+Runtime C owns JavaScript objects, ordered property reads and numeric or
+string conversion. The provider handles validation, arithmetic and parsing
+behind its C ABI.
+
+Build the no_std provider to LLVM bitcode with panic abort and the
+float64-representable Duration configuration from the Node build. Link the
+provider into the program and runtime module when a reachable program
+can observe Temporal. The first slice implements the namespace and
+Duration. Computed or escaping realm access can expose the binding. When the
+compiler requires provider code, whole-runtime linking lets LLVM optimize
+across the C and Rust ABI. A precompiled-runtime build (unoptimized builds
+and the test runners) instead links a precompiled runtime variant that
+already contains the adapter and the native provider, so Temporal demand
+does not force a whole-runtime compile. An executable with no Temporal
+demand omits the provider entirely, including its module flags.
+
+Duration saves the ten numeric fields inline in its branded runtime
+object. Provider results transfer their numeric values to the runtime
+and the C adapter releases the native result. Prototype, realm and brand
+operations continue to use the shared runtime machinery.
+
+Named time zones use the Node ICU bundle's `zoneinfo64.res` through
+`ZoneInfo64TzdbProvider`. Keep the zone resource independent of the Duration
+slice. The source and version are shared with Date and Intl.
+
 ## Runtime and implementation order
 
 Keep service adapters in runtime C. Use the shared object layout, brand
