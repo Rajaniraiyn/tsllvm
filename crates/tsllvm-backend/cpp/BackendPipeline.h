@@ -107,6 +107,9 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
 std::string emitLoweredMLIR(mlir::ModuleOp module,
                             const TsllvmCompileOptionsV1 &opts);
 
+// Function metadata on runtime and provider code, for code placement.
+inline constexpr llvm::StringLiteral RuntimeTextMetadata = "tsllvm.runtime";
+
 std::string emitLLVM(llvm::Module &mod, llvm::TargetMachine &tm,
                      const TsllvmCompileOptionsV1 &opts, PhaseTimer &timer);
 

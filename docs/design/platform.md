@@ -47,6 +47,16 @@ Compile-time platform facts neither freeze JS properties nor replace the
 [watchpoints and scoped proofs](value-facts.md) for those properties.
 [Semantic link view](unified-core.md#5-one-semantic-link-view) · [Current link-demand code](../../crates/tsllvm-backend/cpp/LinkDemand.inc)
 
+Code placement follows one rule for the linked module. Program functions,
+including runtime bodies inlined into them, are emitted ahead of runtime and
+provider functions. The first ordinary program function starts on a 64-byte
+line. Functions that LLVM marks cold, in the program or the runtime, go to the
+linker's unlikely text, which precedes ordinary text. A change to runtime code
+that the program does not call therefore cannot move program code within its
+cache lines. Measured performance differences then reflect code that changed,
+not a shift in placement.
+[Placement code](../../crates/tsllvm-backend/cpp/LlvmPipeline.cpp) · [Measurement](../../research/measurements.md#program-text-placement-2026-12-04)
+
 On a portable Linux profile, initialize the completion provider lazily on
 first reachable use. Try ring setup, inspect features and required opcodes,
 and cache that decision per provider instance. Select the epoll and blocking
