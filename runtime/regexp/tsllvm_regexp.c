@@ -21,17 +21,27 @@ enum {
   RX_SEARCH_START_ONLY = 16,
 };
 
+// Backtracking keeps a trail of register writes instead of copying the
+// register file into every choice. A choice holds its continuation, the
+// position and the trail length when it was pushed; popping it undoes the
+// later writes in reverse order. Writes with no choice to return to are not
+// recorded.
 typedef struct {
   const tsstr *input;
   uint64_t *regs;
   uint64_t *choices;
+  uint64_t *trail;
   uint8_t *visited;
   uint8_t visited_inline[64];
-  uint64_t choices_inline[64];
+  uint64_t choices_inline[3 * 16];
+  uint64_t trail_inline[2 * 16];
   size_t states, positions;
   size_t width, depth, capacity;
+  size_t trail_length, trail_capacity;
   bool search_start_only;
 } rx_state;
+
+enum { RX_CHOICE_WORDS = 3, RX_TRAIL_WORDS = 2 };
 
 typedef int32_t (*rx_matcher)(rx_state *);
 
@@ -52,12 +62,43 @@ uint64_t tsllvm_rt_regexp_get(rx_state *state, uint64_t index,
   return state->regs[index];
 }
 
+// Doubles a growable buffer that starts in inline storage.
+static uint64_t *rx_grow(uint64_t *data, const uint64_t *inline_data,
+                         size_t *capacity, size_t stride) {
+  if (*capacity > SIZE_MAX / 4 / sizeof(uint64_t) / stride)
+    fatal("RegExp backtracking state is too large");
+  size_t used = *capacity * stride * sizeof *data;
+  *capacity *= 2;
+  size_t bytes = *capacity * stride * sizeof *data;
+  if (data != inline_data)
+    return xrealloc(data, bytes);
+  uint64_t *grown = xrealloc(NULL, bytes);
+  memcpy(grown, inline_data, used);
+  return grown;
+}
+
+static inline void rx_record(rx_state *state, uint64_t index) {
+  if (state->trail_length == state->trail_capacity)
+    state->trail = rx_grow(state->trail, state->trail_inline,
+                           &state->trail_capacity, RX_TRAIL_WORDS);
+  uint64_t *entry = state->trail + state->trail_length++ * RX_TRAIL_WORDS;
+  entry[0] = index;
+  entry[1] = state->regs[index];
+}
+
 uint64_t tsllvm_rt_regexp_set(rx_state *state, uint64_t index, uint64_t value) {
+  // Every choice restores the position itself.
+  if (index && state->depth && state->regs[index] != value)
+    rx_record(state, index);
   state->regs[index] = value;
   return 0;
 }
 
 uint64_t tsllvm_rt_regexp_clear(rx_state *state, uint64_t first, uint64_t end) {
+  if (state->depth)
+    for (uint64_t i = first ? first : 1; i < end; i++)
+      if (state->regs[i] != UINT64_MAX)
+        rx_record(state, i);
   memset(state->regs + first, 0xff, (end - first) * sizeof *state->regs);
   return 0;
 }
@@ -68,43 +109,27 @@ uint64_t tsllvm_rt_regexp_depth(rx_state *state, uint64_t a, uint64_t b) {
   return state->depth;
 }
 
+// Discarded choices keep their trail entries: they undo writes made after
+// the choices that remain, so popping one of those still restores them.
 uint64_t tsllvm_rt_regexp_truncate(rx_state *state, uint64_t depth,
                                    uint64_t unused) {
   (void)unused;
   state->depth = depth;
+  if (!depth)
+    state->trail_length = 0;
   return 0;
-}
-
-// Memoized matchers have no captures, lookarounds or counter registers.
-// A choice only needs the position to resume the generated continuation.
-static inline size_t rx_choice_width(const rx_state *state) {
-  return state->states ? 1 : state->width;
 }
 
 uint64_t tsllvm_rt_regexp_push(rx_state *state, uint64_t label,
                                uint64_t unused) {
   (void)unused;
-  size_t width = rx_choice_width(state);
-  size_t stride = width + 1;
-  if (state->depth == state->capacity) {
-    if (state->capacity > SIZE_MAX / 2 / sizeof(uint64_t) / stride)
-      fatal("RegExp backtracking state is too large");
-    state->capacity = state->capacity ? state->capacity * 2 : 1;
-    size_t bytes = state->capacity * stride * sizeof *state->choices;
-    if (state->choices == state->choices_inline) {
-      state->choices = xrealloc(NULL, bytes);
-      memcpy(state->choices, state->choices_inline,
-             state->depth * stride * sizeof *state->choices);
-    } else {
-      state->choices = xrealloc(state->choices, bytes);
-    }
-  }
-  uint64_t *choice = state->choices + state->depth++ * stride;
-  *choice = label;
-  if (width == 1)
-    choice[1] = state->regs[0];
-  else
-    memcpy(choice + 1, state->regs, width * sizeof *state->regs);
+  if (state->depth == state->capacity)
+    state->choices = rx_grow(state->choices, state->choices_inline,
+                             &state->capacity, RX_CHOICE_WORDS);
+  uint64_t *choice = state->choices + state->depth++ * RX_CHOICE_WORDS;
+  choice[0] = label;
+  choice[1] = state->regs[0];
+  choice[2] = state->trail_length;
   return 0;
 }
 
@@ -113,13 +138,14 @@ uint64_t tsllvm_rt_regexp_pop(rx_state *state, uint64_t a, uint64_t b) {
   (void)b;
   if (!state->depth)
     return UINT64_MAX;
-  size_t width = rx_choice_width(state);
-  uint64_t *choice = state->choices + --state->depth * (width + 1);
-  if (width == 1)
-    state->regs[0] = choice[1];
-  else
-    memcpy(state->regs, choice + 1, width * sizeof *state->regs);
-  return *choice;
+  const uint64_t *choice = state->choices + --state->depth * RX_CHOICE_WORDS;
+  while (state->trail_length > choice[2]) {
+    const uint64_t *entry =
+        state->trail + --state->trail_length * RX_TRAIL_WORDS;
+    state->regs[entry[0]] = entry[1];
+  }
+  state->regs[0] = choice[1];
+  return choice[0];
 }
 
 static inline bool rx_mark_visited(rx_state *state, uint64_t id,
@@ -550,7 +576,10 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
                    ? inline_registers
                    : xrealloc(NULL, state.width * sizeof *state.regs);
   state.capacity = sizeof state.choices_inline / sizeof *state.choices_inline /
-                   (rx_choice_width(&state) + 1);
+                   RX_CHOICE_WORDS;
+  state.trail_capacity =
+      sizeof state.trail_inline / sizeof *state.trail_inline / RX_TRAIL_WORDS;
+  state.trail = state.trail_inline;
   if (state.states && state.positions &&
       state.states <= sizeof state.visited_inline * 8 / state.positions)
     state.visited = state.visited_inline;
@@ -560,6 +589,7 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
     memset(state.regs, 0xff, state.width * sizeof *state.regs);
     state.regs[0] = start;
     state.depth = 0;
+    state.trail_length = 0;
     if (regexp->matcher(&state)) {
       if (stateful && tsllvm_rt_object_set(receiver, from_str(rx_last_index()),
                                            from_d((double)state.regs[0]),
@@ -596,6 +626,8 @@ static tsv rx_builtin_exec(tsv receiver, const tsstr *input,
     free(state.regs);
   if (state.choices != state.choices_inline)
     free(state.choices);
+  if (state.trail != state.trail_inline)
+    free(state.trail);
   if (state.visited != state.visited_inline)
     free(state.visited);
   return result;
