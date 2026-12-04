@@ -662,9 +662,16 @@ Runtime functions that LLVM marks cold already go to the linker's unlikely text,
 1. cold code;
 2. startup objects;
 3. program code, starting on a line;
-4. warm runtime code.
+4. runtime functions that call program code directly, each starting on a line;
+5. warm runtime code, starting on a line.
 
 A hidden test option, `-tsllvm-runtime-padding=N`, adds an uncalled runtime function of about N bytes ahead of both the warm and the cold runtime text. On deltablue, builds with N=16 and N=400 moved the first program function by 320 bytes, and none of the 138 `tsjs_*` functions changed its address modulo 64. The driver test `runtime_code_size_does_not_move_program_functions` checks the same property on `bench/typed/octane-deltablue.ts`.
+
+**Entry functions (follow-up).** After #1065, #1049 failed the gate on a different row: annotated-arithmetic under forced misses, jsc, at +6.2% [+6.0%, +6.4%] against a +6.0% bound. On #1065, #1047 and #1067 the same row measured +3.4%, +3.6% and +2.5%. Annotated-arithmetic keeps no `tsjs_*` function out of line except its heap-root table: its whole top level is inlined into the runtime's `main`. `main` carried the runtime tag, so it was placed among the warm runtime functions. Built locally with the main and #1049 compilers, `main` sat at 0xc2ce0 and 0xc2e40, offsets 32 and 0 within the line. Tagging runtime code alone does not describe where program code ends up after inlining.
+
+After linking, the backend now also marks each runtime function that calls a program function directly. These functions are emitted after the program functions and before the remaining runtime, each aligned to 64 bytes. On annotated-arithmetic that set is `main` alone. With padding of 16 and 400 bytes, `main` sits at 0x35a00 and 0x35b40, both at offset 0. The driver test now compares `main` along with the `tsjs_*` functions. The added cost is at most 63 bytes per entry function.
+
+Warm runtime text now also starts on a line, so its offsets no longer depend on how large the program is. The gate's erased and annotated builds still lay out the runtime differently, though. Whole-program optimization specializes some runtime bodies per program. On deltablue jsc, `get_property_with_plan` is 1,503 bytes in the erased build and 1,014 bytes in the annotated build. Of the 1,299 warm runtime functions, the 1,210 that follow it then sit at different offsets within their lines. The first #1075 bench run failed deltablue jsc at +2.5% [+2.2%, +2.6%] against +2.0%. That row measured +1.1% on #1065 and −0.6% on #1049. Holding runtime offsets fixed across such builds would need every runtime body whose size depends on the program aligned, or the hot runtime functions ordered first. That is the hotness-ordering item below.
 
 Not done here: ordering warm runtime functions by measured hotness. Without a profile, the compiler cannot tell which runtime functions are hot. Placing program code first makes that ordering independent of the program's offsets.
 
