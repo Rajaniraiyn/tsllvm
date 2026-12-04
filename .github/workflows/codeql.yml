@@ -16,8 +16,32 @@ permissions:
   contents: read
 
 jobs:
+  # Pull requests analyze the languages their changes can affect
+  # (scripts/codeql-plan.ts). Pushes to main and the weekly schedule analyze all.
+  languages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      languages: ${{ steps.select.outputs.languages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/mise
+        with:
+          tools: node
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/codeql-plan.ts
+
   analyze:
     name: Analyze (${{ matrix.language }})
+    needs: languages
+    if: needs.languages.outputs.languages != '[]'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -26,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, c-cpp, javascript-typescript, rust]
+        language: ${{ fromJSON(needs.languages.outputs.languages) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
