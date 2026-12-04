@@ -54,7 +54,6 @@ pub(super) enum Fact {
     TextDecoderConstructor,
     Array,
     Object(usize),
-    ArgumentsObject,
     NestedError,
     Function(usize),
     Intrinsic(Intrinsic),
@@ -68,7 +67,6 @@ struct CallFlow {
     spread: bool,
     exception: Flow,
     site: (usize, Span),
-    formats: Vec<(usize, Vec<u8>)>,
 }
 
 pub(super) struct ErrorFlow {
@@ -94,7 +92,6 @@ pub(super) struct ErrorFlow {
     pub(super) bigint_edges: HashMap<Flow, Vec<(Flow, Fact)>>,
     builtin_members: HashMap<Flow, Vec<(Vec<u8>, Flow)>>,
     text_decoder_labels: Vec<(Flow, usize, Span)>,
-    hidden_formats: Vec<(Flow, usize, Span)>,
     next_object: usize,
 }
 
@@ -123,7 +120,6 @@ impl ErrorFlow {
             bigint_edges: HashMap::new(),
             builtin_members: HashMap::new(),
             text_decoder_labels: Vec::new(),
-            hidden_formats: Vec::new(),
             next_object: 0,
         }
     }
@@ -172,11 +168,6 @@ impl ErrorFlow {
 
     pub(super) fn print(&mut self, value: Flow, span: Span) {
         self.prints
-            .push((value, self.module, self.dynamic_site.unwrap_or(span)));
-    }
-
-    pub(super) fn hidden_format(&mut self, value: Flow, span: Span) {
-        self.hidden_formats
             .push((value, self.module, self.dynamic_site.unwrap_or(span)));
     }
 
@@ -298,7 +289,6 @@ impl ErrorFlow {
 
     fn needs_validation(&self) -> bool {
         !self.prints.is_empty()
-            || !self.hidden_formats.is_empty()
             || self.pending.iter().any(|(_, fact)| {
                 matches!(fact, Fact::Intrinsic(_))
                     || !self.text_decoder_labels.is_empty()
@@ -440,23 +430,10 @@ impl ErrorFlow {
                             let (module, span) = call.site;
                             if call.spread {
                                 self.prints.push((Flow::ArrayElement, module, span));
-                                self.hidden_formats.push((Flow::ArrayElement, module, span));
                             }
                             let inspected = intrinsic.inspected(call.args.len());
                             for argument in &call.args[inspected.clone()] {
                                 self.prints.push((argument.clone(), module, span));
-                            }
-                            for index in super::console_format::hidden_argument_indices(
-                                call.formats.iter().find_map(|(index, format)| {
-                                    (*index == inspected.start).then_some(format.as_slice())
-                                }),
-                                inspected.len(),
-                            ) {
-                                self.hidden_formats.push((
-                                    call.args[inspected.start + index].clone(),
-                                    module,
-                                    span,
-                                ));
                             }
                             self.seed(call.result, Fact::Primitive);
                         }
@@ -491,19 +468,6 @@ impl ErrorFlow {
                     module,
                     span,
                     "TextDecoder labels other than a known UTF-8 label",
-                );
-            }
-        }
-        for (value, module, span) in self.hidden_formats {
-            if self
-                .facts
-                .get(&value)
-                .is_some_and(|facts| facts.contains(&Fact::ArgumentsObject))
-            {
-                return flow_error(
-                    module,
-                    span,
-                    "console formatting of hidden arguments properties",
                 );
             }
         }
@@ -547,14 +511,7 @@ impl FnGen<'_, '_, '_> {
         args: Option<&[String]>,
         span: Span,
     ) {
-        let formats = args
-            .unwrap_or_default()
-            .iter()
-            .enumerate()
-            .filter_map(|(index, arg)| self.constant_strings.get(arg).cloned().map(|s| (index, s)))
-            .collect();
         let call = CallFlow {
-            formats,
             args: args
                 .unwrap_or_default()
                 .iter()

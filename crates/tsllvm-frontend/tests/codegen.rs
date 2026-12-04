@@ -119,10 +119,6 @@ fn unsupported_is_reported_with_location() {
             "globalThis.marker = 1; typeof WebAssembly;",
             "the global `WebAssembly`",
         ),
-        (
-            "function f() { console.log('%o', arguments); } f();",
-            "hidden arguments properties",
-        ),
         ("console.trace('message');", "console.trace"),
         ("console.log(process.stdin);", "process.stdin"),
         ("console.time();", "console.time"),

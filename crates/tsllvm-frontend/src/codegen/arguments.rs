@@ -32,7 +32,6 @@ impl FnGen<'_, '_, '_> {
         ));
         let flow = self.value_flow(&object);
         self.flow.new_object(flow.clone());
-        self.flow.seed(flow.clone(), Fact::ArgumentsObject);
         self.flow
             .connect(flow.clone(), Flow::Arguments(self.arguments_owner()));
         self.flow.write_property(

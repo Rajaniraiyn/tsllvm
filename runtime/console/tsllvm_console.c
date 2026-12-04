@@ -192,6 +192,16 @@ static void put_inspect_function(console_line *line, tsfunction *fn,
     put_cstr(line, " }");
 }
 
+// Functions whose prototype is Function.prototype go through the object
+// inspector, which prints their own properties like Node. A function whose
+// properties are not initialized yet will inherit Function.prototype.
+static bool inspect_plain_function(tsv v) {
+  return RT_LINKED(TSLLVM_LINK_OBJECTS) && is_function(v) &&
+         !as_function(v)->class &&
+         (!as_object(v)->properties.prototype ||
+          as_object(v)->properties.prototype == function_prototype);
+}
+
 #include "tsllvm_inspect_object.c"
 
 static void put_bigint(console_line *line, tsv value) {
@@ -206,7 +216,7 @@ static void put_bigint(console_line *line, tsv value) {
 static void put_inspect(console_line *line, tsv v) {
   if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
       (is_proxy(v) || is_plain_object(v) ||
-       (is_function(v) && as_function(v)->class)))
+       (is_function(v) && as_function(v)->class) || inspect_plain_function(v)))
     put_inspect_object(line, v, 2, 3, 80, false);
   else if (is_error(v))
     fatal("printing Error objects requires Node.js stack formatting");
@@ -372,7 +382,8 @@ static void format_args(console_line *line, const tsv *args, size_t count,
           } else if (c == 'o' || c == 'O') {
             if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
                 (is_proxy(arg) || is_plain_object(arg) ||
-                 (is_function(arg) && as_function(arg)->class)))
+                 (is_function(arg) && as_function(arg)->class) ||
+                 inspect_plain_function(arg)))
               put_inspect_object(line, arg, c == 'o' ? 4 : 2, 3, 80, c == 'o');
             else if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_function(arg))
               put_inspect_function(line, as_function(arg), c == 'o');
