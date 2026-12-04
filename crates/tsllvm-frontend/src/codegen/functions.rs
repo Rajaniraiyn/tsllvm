@@ -41,7 +41,7 @@ impl Module<'_, '_> {
         if !self.test262_host
             && let Some(out) = self.emit_private_async_entry(program, &mut flow)?
         {
-            return Ok(self.validated(flow, out)?);
+            return self.validated(flow, out);
         }
         self.emit_globals(&mut out, &mut flow);
         for idx in 0..self.fns.len() {
