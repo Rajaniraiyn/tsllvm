@@ -418,7 +418,7 @@ WeakRef, FinalizationRegistry, WeakMap and WeakSet with GC stress enabled.
   for checkout, tool and artifact setup, and cleanup.
 - `workflows` runs actionlint.
 - `runtime-asan`, `runtime-rss`, `runtime-fd` and `intl-runtime` run
-  `difftest:asan` in two shards, `test:gc-rss`, `test:fd` and
+  `difftest:asan` in four shards, `test:gc-rss`, `test:fd` and
   `intl:runtime-check`. Path selection adds them to the compiler checks.
 - `ci:bench` adds the standalone RegExp emitter benchmark to `native-tests`.
 
