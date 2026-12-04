@@ -1,6 +1,6 @@
 # Bespoke specialization inventory
 
-Inventory for [#1054](https://github.com/Rajaniraiyn/tsllvm/issues/1054), taken at main `036b471c6` (2026-12-04). It lists every hand-written fast path, compile-time fold and special case that sits next to a general path, with its size, the fact it relies on, and what would let the general mechanism of [#1054](https://github.com/Rajaniraiyn/tsllvm/issues/1054) produce the same code. The census of what LLVM does to runtime calls today is in [measurements](measurements.md#specialization-census).
+Inventory for [#1054](https://github.com/Rajaniraiyn/tsllvm/issues/1054), taken at main `036b471c6` (2026-12-04). It lists every hand-written fast path, compile-time fold and special case that sits next to a general path, with its size, the fact it relies on, and what would let the general mechanism ([specializer](../docs/design/specializer.md)) produce the same code. The census of what LLVM does to runtime calls today is in [measurements](measurements.md#specialization-census).
 
 Line counts cover the bespoke logic only, not whole files, unless the whole file is the special case. Ranges were read at the commit above.
 
