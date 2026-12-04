@@ -435,11 +435,20 @@ static bool console_has_line(enum ts_console_method method, const tsv *args,
 }
 
 #ifndef TSLLVM_CONSOLE_COMPILER
+#include <poll.h>
 
 static bool (*console_host_write)(int fd, const char *bytes, size_t length);
 
+static RT_COLD bool console_wait_writable(int fd) {
+  struct pollfd ready = {.fd = fd, .events = POLLOUT};
+  return poll(&ready, 1, -1) >= 0 || errno == EINTR;
+}
+
 // The host stream receives one complete record. Retry interrupted or partial
-// writes so the next console call cannot overtake this record.
+// writes so the next console call cannot overtake this record. The descriptor
+// can be nonblocking without its own stdio queue: stdout and stderr may share
+// one pipe whose O_NONBLOCK flag process.stdout set. Wait for room instead of
+// dropping the rest of the record.
 __attribute__((always_inline)) void
 tsllvm_rt_console_write(int32_t fd, const char *bytes, uint64_t len) {
   if (RT_LINKED(TSLLVM_LINK_HOST_JOBS) && console_host_write &&
@@ -448,6 +457,9 @@ tsllvm_rt_console_write(int32_t fd, const char *bytes, uint64_t len) {
   while (len) {
     ssize_t written = write(fd, bytes, len);
     if (written < 0 && errno == EINTR)
+      continue;
+    if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) &&
+        console_wait_writable(fd))
       continue;
     if (written <= 0)
       break;
