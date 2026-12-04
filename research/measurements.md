@@ -685,6 +685,20 @@ libc frames go to their caller.
    in `own_index`). The remaining long-async property time is result-object
    and promise-capability creation (`new_capability` 5.8%).
 
+**Hot sites by what compile time can settle.** "Static" means the
+compiler can prove the case and emit the direct path; "guard" means a cheap
+check with the general path as fallback; "dynamic" means only run-time data
+decides.
+
+| Cause | Hot sites | Static | Guard | Dynamic | What beating Node needs |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Array element add (lodash) | 6 | 3 receivers are a fresh local `Array(n)` or `[]` (`arrayMap`, `baseTimes`, `baseMap`) | 3 receivers are parameters or loaded values (`arrayPush`, `baseSortBy`, `result[key].push`); every site also needs the no-indexed-prototype watchpoint | 0 | Compile fill loops over a fresh array to inline dense stores with the capacity known from `Array(n)` and the watchpoint test hoisted out of the loop; inline `push` on a guarded array receiver. The runtime fast path (#1048) removes the string-keyed walk but still calls per store. |
+| RegExp backtracking and matching (marked) | 75 patterns | 75: the set is fixed for any number of documents (75 for 150), built at module init from string constants by marked's `edit().replace().getRegex()` | 0 | 0 patterns; inputs are dynamic | Evaluate the module-init pattern construction at compile time so these become AOT matchers with LTO-inlined helpers instead of runtime-emitted code with a helper call per step; then live-register analysis to drop trail records, first-unit and literal search filters, and a non-backtracking mode for regular patterns. The trail (#1049) only removes the snapshot copies. |
+| `typeof x == "lit"`, `x != null` (lodash) | 3 (`isSymbol`, `isObjectLike` ×2) | 3: the operand shapes are syntactic | 0 | 0 | Fold to a tag test with no call; this is what optimized V8 code does, so it reaches parity on these sites. |
+| Ordered hash churn (async) | 5 (`has`, `get`, `set`, `delete`, `keys().next()`) | 5: `cache` is a module-scope `const` holding `new Map()` | 0 | table contents | Fixed in #1047 (amortized growth). Beyond that: direct calls to the Map entries on the proven receiver, and an insertion-ordered dense entry array with compaction instead of one `malloc` per entry. |
+| Prototype and literal-cache misses (marked) | not counted per site | marked's `rules` objects are module-init literals, so their shapes are known | method reads on `RegExp.prototype` and `Array.prototype` | | Prove the rule-object shapes or guard them; keep `Array.prototype` and `RegExp.prototype` out of dictionary mode or give their method reads a watchpoint cache. |
+| Promise capabilities and collector (async) | 2 (`Promise.all`, `await null`) | the `await null` continuation and the batch array do not escape a batch | | | Place capabilities and per-batch arrays by escape (stack or region) instead of collecting them (#1042). |
+
 Collector pauses are 3–14% at 1x and tracked by
 [#1042](https://github.com/Rajaniraiyn/tsllvm/issues/1042).
 
