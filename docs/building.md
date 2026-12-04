@@ -338,7 +338,7 @@ must succeed, including jobs that depend on the compiler artifact.
 | Compiler, runtime, build configuration, workflows, and other paths | All checks |
 | RegExp implementation and fixtures | The normal path checks plus all `built-ins/RegExp/` execution variants with the pinned Intl provider |
 | Atomics implementation and fixtures | The normal path checks plus all `built-ins/Atomics/` execution variants with the pinned Intl provider |
-| Intl implementation and provider fixtures | The normal path checks plus an `intl402/` Test262 shard with the pinned provider |
+| Intl implementation and provider fixtures | The normal path checks plus the `1/4` sample of `intl402/` Test262 across two partitions with the pinned provider |
 | Runtime sources or driver runtime build and link code | The normal path checks plus Linux e2e with AddressSanitizer and LeakSanitizer |
 
 Mixed changes take the union. Missing change information selects all checks.
@@ -399,13 +399,18 @@ WeakRef, FinalizationRegistry, WeakMap and WeakSet with GC stress enabled.
   and at both `-O0` and `-O2` across the four jobs. Main, `ci:full` and runs
   without changed paths run both halves in each combination.
   Compatibility runs seeded program and BigInt
-  fuzzing, async schedule comparisons, the benchmark smoke, the corpus,
+  fuzzing, async schedule comparisons, the optimized-bitcode smoke, the
+  benchmark smoke, the heap ceiling check, the corpus,
   and conformance and executable size gates.
   Difftest comparison has five minutes and the String facts check has two.
   Compatibility has separate step limits, including three minutes for the
   heap check and two for the corpus. Both jobs allow five additional minutes
   for checkout, tool and artifact setup, and cleanup.
 - `workflows` runs actionlint.
+- `runtime-asan`, `runtime-rss`, `runtime-fd` and `intl-runtime` run
+  `difftest:asan` in two shards, `test:gc-rss`, `test:fd` and
+  `intl:runtime-check`. Path selection adds them to the compiler checks.
+- `ci:bench` adds the standalone RegExp emitter benchmark to `native-tests`.
 
 Ordinary PR Test262 execution divides the fixed `1/32` sample into four
 partitions. Main, `ci:full`, runs without changed paths and Test262 input
