@@ -59,13 +59,15 @@ Optimizations come from proof first (closed-world analysis, types, ranges, escap
 A TypeScript program must run at least as fast as the same program with its types erased, and usually faster. Types are hints that add speed; they never remove it.
 
 - **Analysis first, hints second.** The JS analysis runs exactly as it would on plain JS. A hint only nominates an extra fast path where the analysis has no proof. Where the analysis already proves a fact, its proof wins and the hint adds no check.
-- **A wrong hint costs one check, then nothing.** A miss falls back to the same compiled code the type-erased program runs, not a slower path. Checks sit at function entry or the loop preheader and share existing guards. A per-site miss counter switches off a hint that keeps lying, so the site becomes identical to the JS build.
+- **A wrong hint costs one check, then nothing.** A miss falls back to the same compiled code the type-erased program runs, not a slower path. Checks sit at function entry or the loop preheader and share existing guards. A hint that keeps lying keeps paying only that check. A per-site miss counter was measured and dropped: it saved nothing, because a miss already runs the JS build's code ([measurements](../research/measurements.md#typescript-gate-and-guard-miss-counter)).
 - **No crowding out.** Hint-driven versions draw from the same clone and size budget, so they never displace optimizations the JS build would get.
-- **Enforced in CI.** Every benchmark and corpus program is built with hints on, with types stripped, and with lying hints:
-  - hints on is never slower than stripped, within noise
-  - lying hints stay within a small bound of stripped
-  - output is identical in all three builds
-  - binary size stays within the budget
+- **Enforced in CI.** The bench job builds each typed workload three ways: from its erased JavaScript, from its annotations, and with lying hints (`TSLLVM_HINTS=lie`). The typed workloads are annotated copies of `class-layout`, Octane Richards and DeltaBlue that strip to the pinned JavaScript, plus `annotated-arithmetic`. The job fails, in each value encoding, when:
+  - the annotated median is slower than erased by more than the larger of 2% and the erased run's p95-to-median spread
+  - the lying-hint median, or the annotated median under input that forces every guard to miss, is more than 6% slower than erased
+  - the annotated executable is more than 1% larger than erased
+  - any build's output differs from Node's
+
+  `mise run difftest:all` also runs every fixture with hints off, on and lying and compares the output with Node. Every hint family registers a lie generator, and `TSLLVM_HINTS=lie:<family>` applies one alone.
 
 ## 7. Decisions, not dogma
 

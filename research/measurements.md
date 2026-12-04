@@ -333,3 +333,92 @@ also reached dyn MLIR in 0.12 s. Its native build exceeded the 8-second probe
 budget, so native output remains unverified. The TypeScript diagnostic arrives
 before the fixpoint, so the profile has no ErrorFlow counters for that input. The
 `node:crypto` work is tracked in [#739](https://github.com/Rajaniraiyn/tsllvm/issues/739).
+
+## TypeScript gate and guard miss counter
+
+[#962](https://github.com/Rajaniraiyn/tsllvm/issues/962) added the
+principle 6 gate to the bench job. Each typed workload is built from its
+erased JavaScript, from its annotations (`TSLLVM_HINTS=on`, or `ast` for
+annotated-arithmetic) and with lying hints (`TSLLVM_HINTS=lie`), in both
+value encodings, with 11 fresh processes per mode. The bounds are:
+
+- annotated median at most max(2%, erased p95-to-median spread) slower than
+  erased
+- lying-hint median, and annotated median under forced misses, at most 6%
+  slower. This initial bound comes from #872's forced-miss measurements of
+  2.3% (NaN-box) and 5.3% (JSC). Tighten it as more workloads report.
+- annotated executable at most 1% larger
+- every build's output equal to Node's
+
+**The first gate run found a violation.** On the compiler at `5a06131ea`
+([bench run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47238744899)),
+annotated Richards was 8.4% (NaN-box) and 9.5% (JSC) slower than erased,
+and annotated DeltaBlue 3.7% and 5.1% slower. Richards has no Number guard
+sites. Seven cold slot-hinted reads in `runRichards` linked
+`tsllvm_rt_object_get_hinted` next to `tsllvm_rt_object_get_literal`. The two
+entries shared the `static inline` helper `get_literal`, and LTO stopped
+cloning it into the generic entry. All 157 generic literal reads then called
+one copy that kept the hinted branch and an unfolded prediction argument
+(`--emit=llvm-ir`, hints off against `ast`). Marking `get_literal` always
+inline restores the generic entry the erased build uses. The gate's PR
+includes this fix.
+
+Gate results with the fix, Intel Xeon 6975P-C runner
+([run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47241962336/job/144741397320)).
+Medians in ms, change against erased:
+
+| Workload | Encoding | Erased | Annotated | Lying hints | Annotated size |
+| --- | --- | ---: | ---: | ---: | ---: |
+| annotated-arithmetic | nanbox | 16.04 | 11.73 (−26.8%) | 11.55 (−28.0%) | +0.0% |
+| annotated-arithmetic | jsc | 18.86 | 11.46 (−39.3%) | 11.38 (−39.7%) | +0.0% |
+| annotated-arithmetic, forced miss | nanbox | 36.74 | 37.22 (+1.3%) | 37.03 (+0.8%) | |
+| annotated-arithmetic, forced miss | jsc | 39.23 | 40.04 (+2.1%) | 40.14 (+2.3%) | |
+| class-layout | nanbox | 22.50 | 22.23 (−1.2%) | 21.82 (−3.0%) | +0.0% |
+| class-layout | jsc | 21.01 | 21.25 (+1.1%) | 20.67 (−1.6%) | +0.0% |
+| Octane Richards ×100 | nanbox | 305.97 | 310.05 (+1.3%) | 307.00 (+0.3%) | +0.0% |
+| Octane Richards ×100 | jsc | 298.89 | 300.89 (+0.7%) | 300.99 (+0.7%) | +0.1% |
+| Octane DeltaBlue ×100 | nanbox | 565.75 | 574.07 (+1.5%) | 569.90 (+0.7%) | +0.1% |
+| Octane DeltaBlue ×100 | jsc | 544.68 | 544.92 (+0.0%) | 547.89 (+0.6%) | +0.1% |
+
+A slower AMD EPYC 7763 runner
+([run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47240886220/job/144734188076))
+measured the same builds with annotated NaN-box Richards +3.8% (bound 3.5%)
+and DeltaBlue +3.2% (bound 2.0%), and both JSC rows within bounds. Annotated
+NaN-box Octane is slower than erased on both runners. The lying-hint builds
+are not, so the cause is a residual cost of correct annotations, not of
+guards. It sits at the bound and can make the gate fail on some runners until
+it is found.
+
+The deliberately slowed check built every hinted program at `-O0`
+([run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47240832942/job/144734109863)).
+The gate failed on every workload, with annotated 10–90% slower than erased.
+
+**Guard miss counter: dropped.** The prototype (`043270063` on branch
+`w/gate/962-miss-counter`, flag `-Xllvm -tsllvm-guard-miss-limit=N`) gave
+each Number guard (`dyn.number_pair` branch) a private i8 counter. The hit
+path loaded it and required `count < N`. A new block on the miss edge
+incremented it, saturating at N. After N misses the site always took the
+generic path. With N = 4, on the EPYC runner above, against the same builds
+without the counter (NaN-box / JSC):
+
+| Workload | Guard sites | Annotated + counter | Lying hints + counter |
+| --- | ---: | ---: | ---: |
+| annotated-arithmetic, numeric | 2 | −2.6% / +1.2% | +0.5% / +2.8% |
+| annotated-arithmetic, forced miss | 2 | −1.9% / −1.7% | −1.5% / −1.4% |
+| class-layout | 0 | −0.7% / +0.7% | +0.2% / +0.3% |
+| Octane Richards | 0 | −0.3% / −0.8% | +0.6% / +0.1% |
+| Octane DeltaBlue | 1 | +0.4% / −0.2% | +0.3% / +0.5% |
+
+An earlier run on the uncorrected runtime
+([run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47238744899))
+showed −6.0% for class-layout with the counter. It has no guard sites, so
+the two binaries were identical, and that difference is the noise floor.
+
+The hit-path cost is within noise, as the issue required, but the counter
+gains nothing. A miss already continues in the code the erased program runs,
+so a saturated site saves only the tag test, below the 1–2% run-to-run
+noise. The typed workloads have at most two guard sites, so a per-site
+global adds data and code to measure nothing. The prototype is not merged.
+The 6% lying-hint bound carries the guarantee instead. Revisit the counter if
+a guard family ever has a miss path slower than the erased code, for
+example a deoptimizing or cloned loop guard.
