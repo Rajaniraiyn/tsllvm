@@ -336,10 +336,13 @@ and delete the old branch once the list is empty.
 the pull request base and selects checks from the changed paths. The
 `ci-ok` job summary lists the selection and each result. Every selected job
 must succeed, including jobs that depend on the compiler artifact.
+`frontend` and `workflows` are not selected: they start alongside `plan` on
+every event that runs CI, so formatting, Clippy, unit test and actionlint
+results arrive within about a minute.
 
 | Changed paths | Checks |
 | --- | --- |
-| Markdown under `docs/` or `research/`, `README.md` or `conformance/README.md` | No test jobs |
+| Markdown under `docs/` or `research/`, `README.md` or `conformance/README.md` | Only `frontend` and `workflows` |
 | Test262 scripts and inputs | The affected parse and/or execution checks. Execution has the pinned Intl provider for reachable built-in locale methods. |
 | `conformance/corpus.txt` | Compatibility, including a full corpus comparison against Node |
 | `tests/e2e/` | Difftest and FileCheck if a RUN command uses the fixture or its package. Executable size probes also run compatibility. |

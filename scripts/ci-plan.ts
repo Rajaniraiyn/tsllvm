@@ -7,9 +7,10 @@ import { filecheckRuns } from "./filecheck-fixtures.ts";
 
 const fixturePrefix = e2eFixtures + "/";
 
+// `frontend` and `workflows` run on every PR event without waiting for this plan.
 const checks = [
-  "frontend", "test262-parse", "native-tests", "filecheck", "difftest",
-  "compatibility", "test262-exec", "workflows", "bench",
+  "test262-parse", "native-tests", "filecheck", "difftest",
+  "compatibility", "test262-exec", "bench",
 ] as const;
 type Check = typeof checks[number] | "compiler" | "test262-regexp" | "test262-atomics" | "intl-provider" | "intl-runtime" | "test262-intl" | "runtime-rss" | "runtime-asan" | "bench-lto" | "runtime-fd";
 
@@ -107,8 +108,7 @@ export function planCI({
         selected.add("frontend");
         selected.add("bench");
       } else if (surveyPath.test(path)) {
-        selected.add("frontend");
-        selected.add("workflows");
+        continue;
       } else {
         checks.forEach((job) => selected.add(job));
         reason = "paths select all general checks";

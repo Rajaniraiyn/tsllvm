@@ -49,7 +49,7 @@ test("selects checks by changed path and FileCheck fixture dependency", () => {
   assert.deepEqual(jobs(["scripts/typed-bench.ts"]), ["bench", "compiler"]);
   assert.deepEqual(jobs(["scripts/bench-gate.ts", "scripts/bench-gate.test.ts"]), ["frontend", "bench", "compiler"]);
   assert.deepEqual(jobs(["scripts/project-survey.ts", "conformance/project-survey/lock.json",
-    ".github/workflows/project-survey.yml"]), ["frontend", "workflows"]);
+    ".github/workflows/project-survey.yml"]), []);
   const runs = ["%tsllvm build %e2e/modules/example/main.mjs | FileCheck %s"];
   assert.deepEqual(jobs(["tests/e2e/modules/standalone.mjs"], runs), ["difftest", "intl-provider", "compiler"]);
   assert.deepEqual(jobs(["tests/e2e/modules/example/dep.mjs"], runs), ["difftest", "filecheck", "intl-provider", "compiler"]);

@@ -62,10 +62,14 @@ jobs:
           FUZZ_SWEEP: ${{ inputs.fuzz-sweep }}
         run: node scripts/ci-plan.ts
 
-  # Pure-Rust front end and developer scripts. No LLVM.
+  # Pure-Rust front end and developer scripts. No LLVM. This and `workflows`
+  # start with `plan` rather than after it, on the same events, so every PR
+  # gets its formatting, lint and unit test result within about a minute.
   frontend:
-    needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'frontend')
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run')) &&
+       (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:') || github.event.label.name == 'main-fix'))
     runs-on: ubuntu-24.04
     timeout-minutes: 6
     steps:
@@ -429,8 +433,10 @@ jobs:
         run: mise run --skip-deps test:gc-rss | tee -a "$GITHUB_STEP_SUMMARY"
 
   workflows:
-    needs: plan
-    if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'workflows')
+    if: >-
+      github.event_name != 'pull_request' ||
+      ((!github.event.pull_request.draft || contains(github.event.pull_request.labels.*.name, 'ci:run')) &&
+       (github.event.action != 'labeled' || startsWith(github.event.label.name, 'ci:') || github.event.label.name == 'main-fix'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
