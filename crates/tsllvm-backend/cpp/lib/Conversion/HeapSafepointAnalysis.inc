@@ -6,7 +6,51 @@ static bool isAllocatingHeapOp(Operation &op) {
       op);
 }
 
-static bool loopMayAllocate(Block &header, DominanceInfo &dominance) {
+// Garbage also comes from runtime allocation behind calls to unknown
+// callees. A direct call allocates if its callee does. Operators are not
+// counted: their operands are usually numbers, and polling for them would
+// link the collector into programs that never allocate managed storage.
+static bool allocatesLocally(Operation &op) {
+  if (isAllocatingHeapOp(op) || isa<dyn::InvokeOp, dyn::ConstructOp>(op))
+    return true;
+  return isa<CallOpInterface>(op) && !isa<func::CallOp>(op);
+}
+
+class AllocationSummary {
+public:
+  explicit AllocationSummary(ModuleOp module) : symbols(module) {
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (auto fn : module.getOps<func::FuncOp>())
+        if (!allocating.contains(fn) &&
+            llvm::any_of(fn.getBody().getOps(),
+                         [&](Operation &op) { return mayAllocate(op); }))
+          changed = allocating.insert(fn).second;
+    }
+  }
+
+  bool mayAllocate(Operation &op) const {
+    if (allocatesLocally(op))
+      return true;
+    auto call = dyn_cast<func::CallOp>(op);
+    if (!call)
+      return false;
+    auto callee = symbols.lookup<func::FuncOp>(call.getCallee());
+    return !callee || callee.isExternal() || allocating.contains(callee);
+  }
+
+  bool mayAllocate(Block &block) const {
+    return llvm::any_of(block, [&](Operation &op) { return mayAllocate(op); });
+  }
+
+private:
+  SymbolTable symbols;
+  llvm::DenseSet<Operation *> allocating;
+};
+
+static bool loopMayAllocate(Block &header, DominanceInfo &dominance,
+                            const AllocationSummary &summary) {
   llvm::SmallPtrSet<Block *, 16> body{&header};
   SmallVector<Block *> work;
   for (Block *pred : header.getPredecessors())
@@ -24,9 +68,33 @@ static bool loopMayAllocate(Block &header, DominanceInfo &dominance) {
         work.push_back(pred);
   }
   for (Block *block : body)
-    if (llvm::any_of(*block, isAllocatingHeapOp))
+    if (summary.mayAllocate(*block))
       return true;
   return false;
+}
+
+// A binding reference carried by a block argument, such as a per-iteration
+// `let` cell captured by a closure, is a cell if every incoming value is.
+static bool isCellReference(Value ref, llvm::SmallPtrSetImpl<Value> &seen) {
+  if (isa_and_nonnull<dyn::CellOp>(ref.getDefiningOp()))
+    return true;
+  auto argument = dyn_cast<BlockArgument>(ref);
+  if (!argument || argument.getOwner()->isEntryBlock())
+    return false;
+  if (!seen.insert(ref).second)
+    return true;
+  Block *block = argument.getOwner();
+  for (auto pred = block->pred_begin(); pred != block->pred_end(); ++pred) {
+    auto branch = dyn_cast<BranchOpInterface>((*pred)->getTerminator());
+    if (!branch)
+      return false;
+    SuccessorOperands operands =
+        branch.getSuccessorOperands(pred.getSuccessorIndex());
+    Value incoming = operands[argument.getArgNumber()];
+    if (!incoming || !isCellReference(incoming, seen))
+      return false;
+  }
+  return true;
 }
 
 struct LiveHeapRoots {
@@ -66,7 +134,8 @@ classifyHeapRoots(ArrayRef<Value> live,
             }))
           return std::nullopt;
         roots.localSlots.push_back(root);
-      } else if (isa_and_nonnull<dyn::CellOp>(definition) ||
+      } else if (llvm::SmallPtrSet<Value, 4> seen;
+                 isCellReference(root, seen) ||
                  (activeFrame &&
                   isa_and_nonnull<dyn::FrameRestoreOp>(definition))) {
         roots.raw.push_back(root);
@@ -108,6 +177,7 @@ static void insertHeapPolls(Runtime &rt) {
       module.walk([](dyn::FrameCreateOp) { return WalkResult::interrupt(); })
           .wasInterrupted();
   auto callers = collectPrivateCallers(module, /*includeClosed=*/true);
+  AllocationSummary summary(module);
   llvm::DenseMap<Operation *, Operation *> targets;
   for (const auto &[callee, calls] : callers)
     for (func::CallOp call : calls)
@@ -137,9 +207,8 @@ static void insertHeapPolls(Runtime &rt) {
           valueOrder.try_emplace(result, valueOrder.size());
     }
 
-    bool allocates = llvm::any_of(fn.getBody(), [](Block &block) {
-      return llvm::any_of(block, isAllocatingHeapOp);
-    });
+    bool allocates = llvm::any_of(
+        fn.getBody(), [&](Block &block) { return summary.mayAllocate(block); });
     for (Block &block : fn.getBody()) {
       const auto &liveOut = liveness.getLiveOut(&block);
       llvm::DenseSet<Value> live(liveOut.begin(), liveOut.end());
@@ -157,8 +226,9 @@ static void insertHeapPolls(Runtime &rt) {
         live.insert(op.operand_begin(), op.operand_end());
       }
 
-      bool poll = block.isEntryBlock() ? fn != entry && allocates
-                                       : loopMayAllocate(block, dominance);
+      bool poll = block.isEntryBlock()
+                      ? fn != entry && allocates
+                      : loopMayAllocate(block, dominance, summary);
       if (poll) {
         SmallVector<Value> atHeader(live.begin(), live.end());
         if (auto roots = classifyHeapRoots(atHeader, valueOrder, activeFrame))
@@ -173,10 +243,17 @@ static void insertHeapPolls(Runtime &rt) {
   llvm::DenseSet<Operation *> certified;
   llvm::DenseMap<Operation *, SmallVector<Operation *>> callees;
   SmallVector<Operation *> rejected;
+  // A closed function without uses never runs, so its calls need no roots.
+  auto neverRuns = [&](func::FuncOp fn) {
+    return fn != entry && (fn.isPrivate() || fn->hasAttr(ClosedFunctionAttr)) &&
+           SymbolTable::symbolKnownUseEmpty(fn, module);
+  };
   for (const auto &[callee, calls] : callers) {
     certified.insert(callee);
     for (auto call : calls) {
       auto caller = call->getParentOfType<func::FuncOp>();
+      if (neverRuns(caller))
+        continue;
       if (!callRoots.count(call) || (caller != entry && !callers.count(caller)))
         rejected.push_back(callee);
       else

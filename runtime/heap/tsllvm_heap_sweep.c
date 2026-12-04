@@ -243,12 +243,35 @@ static void heap_sanitizer_teardown(void) {
 }
 #endif
 
+// TSLLVM_GC_STATS: slot bytes by layout id (tsheap_layout order) at the
+// last collection, occupied before the sweep and marked. Null unless the
+// statistics were requested.
+enum { HEAP_LAYOUT_LIMIT = HEAP_STACK_SNAPSHOT + 1 };
+static size_t (*heap_layout_stats)[HEAP_LAYOUT_LIMIT];
+
+static RT_COLD void heap_record_layout_stats(const tsheap_marker *marker) {
+  memset(heap_layout_stats, 0, 2 * sizeof *heap_layout_stats);
+  for (tsheap_page *page = heap_pages; page; page = page->next)
+    for (size_t slot = 0; slot < page->used; ++slot) {
+      unsigned layout = page->layouts[slot] & ~HEAP_MARKED;
+      if (layout != HEAP_FREE && layout < HEAP_LAYOUT_LIMIT)
+        heap_layout_stats[0][layout] += page->stride;
+    }
+  for (size_t i = 0; i < marker->count; ++i) {
+    unsigned layout = *heap_slot_layout(marker->work[i]) & ~HEAP_MARKED;
+    if (layout < HEAP_LAYOUT_LIMIT)
+      heap_layout_stats[1][layout] += marker->work[i].page->stride;
+  }
+}
+
 static RT_COLD bool heap_collect_published(tsheap_trace_stats *stats) {
   if (heap_has_opaque_allocations)
     return false;
   tsheap_marker marker = {.index = heap_index()};
   heap_mark_roots(&marker);
   heap_mark_closure(&marker);
+  if (heap_layout_stats)
+    heap_record_layout_stats(&marker);
   if (stats)
     *stats = marker.stats;
   heap_clear_weak_entries(&marker);

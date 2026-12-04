@@ -4,7 +4,9 @@ use super::*;
 
 pub(super) fn emit_cache(out: &mut String, observable: bool) {
     out.push_str(concat!(dyn_op_name!(Global), " @cjs.cache\n"));
-    FunctionBuilder::dyn_value("cjs.cache.get").begin(out);
+    FunctionBuilder::dyn_value("cjs.cache.get")
+        .closed(true)
+        .begin(out);
     out.push_str(concat!(
         r#"    %slot = "#,
         dyn_op_name!(GlobalRef),
@@ -92,7 +94,7 @@ pub(super) fn emit_load(
     };
     if commonjs {
         let symbol = format!("mod{id}.load");
-        let function = FunctionBuilder::dyn_value(&symbol);
+        let function = FunctionBuilder::dyn_value(&symbol).closed(true);
         function.begin(out);
         let _ = writeln!(
             out,
@@ -369,6 +371,7 @@ pub(super) fn emit_load(
     };
     FunctionBuilder::dyn_value(&format!("mod{id}.load_from"))
         .arguments("%parent: !dyn.value")
+        .closed(true)
         .write(
             out,
             &format!(
@@ -380,6 +383,7 @@ pub(super) fn emit_load(
         );
     FunctionBuilder::dyn_value(&format!("mod{id}.activate"))
         .arguments("%parent: !dyn.value, %snapshot: i1")
+        .closed(true)
         .begin(out);
     let _ = writeln!(
         out,

@@ -180,7 +180,9 @@ impl Module<'_, '_> {
                 dyn_op_global = crate::dyn_ops::DynOp::Global
             );
         }
-        FunctionBuilder::dyn_value(&format!("mod{id}.import")).begin(&mut loader);
+        FunctionBuilder::dyn_value(&format!("mod{id}.import"))
+            .closed(true)
+            .begin(&mut loader);
         let _ = writeln!(
             loader,
             "    %seen = {dyn_op_global_ref} @mod{id}.imported\n    %failedSlot = {dyn_op_global_ref} @mod{id}.import_failed\n    %errorSlot = {dyn_op_global_ref} @mod{id}.import_error\n    %yes = {dyn_op_bool} true\n    %status = {dyn_op_load} %seen",
@@ -365,6 +367,7 @@ impl Module<'_, '_> {
         open.emit_exception_exit();
         FunctionBuilder::dyn_value(&format!("mod{id}.open"))
             .arguments("%parent: !dyn.value")
+            .closed(true)
             .write(out, &open.body);
     }
 

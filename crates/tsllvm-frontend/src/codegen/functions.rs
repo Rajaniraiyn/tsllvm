@@ -176,7 +176,8 @@ impl Module<'_, '_> {
             .arguments(&signature)
             .returns((!is_main).then_some("!dyn.value"))
             .private(direct_literal)
-            .closed(idx != 0);
+            // A linked module body is called only by its generated loader.
+            .closed(idx != 0 || (self.linked.is_some() && self.eval_entry.is_none()));
 
         let number_entry = g.emit_hinted_number_entry(&params);
         let drives_dispatcher = is_main
