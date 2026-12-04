@@ -1,4 +1,4 @@
-// RUN: %tsllvm build %e2e/../../bench/hot-array.js --emit=llvm-ir -o /dev/null --print=specialization -O2 2>&1 | FileCheck %s
+// RUN: %tsllvm build %e2e/../../bench/hot-array.js --emit=llvm-ir -o - --print=specialization -O2 2>&1 >/dev/null | FileCheck %s
 // RUN: %tsllvm build %e2e/../../bench/hot-array.js --emit=llvm-ir -o - -O2 2>&1 | FileCheck %s --check-prefix=OFF --implicit-check-not=tsllvm.census --implicit-check-not=tsllvm-census-program --implicit-check-not="tsllvm specialization"
 
 // The census numbers every runtime call of the lowered program before the

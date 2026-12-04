@@ -1,5 +1,6 @@
 // `--print specialization`: what the LLVM pipeline did to each call the
-// lowered program makes into the runtime. See research/measurements.md#specialization-census.
+// lowered program makes into the runtime. See
+// research/measurements.md#specialization-census.
 //
 // Before the runtime is linked, every call in a program definition gets a
 // site number in `!tsllvm.census` metadata. Instruction cloning keeps the
