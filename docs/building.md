@@ -382,6 +382,8 @@ test the PR merge commit.
 | `ci:skip-test262` | Skip Test262 parse and execution, including a wide sample. `ci:full` takes precedence. |
 | `ci:bench` | Add the benchmark suite. |
 | `main-fix` | Let automatic PR CI run while main is red. Adding the label triggers a new run. |
+| `ci:survey` | Run the real-project survey workflow (`project-survey.yml`). |
+| `ci:census` | Run the specialization census workflow (`specialization-census.yml`): compile the benchmarks, corpus and survey with `--print specialization` and merge the tables. |
 
 If the newest completed, non-cancelled push CI run on `main` failed, automatic
 PR CI skips the selected jobs and fails `ci-ok` with the failing commit SHA.

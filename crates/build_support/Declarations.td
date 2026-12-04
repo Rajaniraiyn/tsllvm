@@ -1516,6 +1516,7 @@ COMPILE_FLAG(DebugLineTables, 10)
 COMPILE_FLAG(DebugFull, 11)
 COMPILE_FLAG(HotColdSplitting, 12)
 COMPILE_FLAG(CheckLlvmFacts, 13)
+COMPILE_FLAG(PrintSpecialization, 14)
 
 // Bits of tsllvm_compile's *requirements, each a NativeRequirements field:
 // native inputs the driver links only when the program reaches them.

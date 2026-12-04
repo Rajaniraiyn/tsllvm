@@ -1,5 +1,6 @@
 #include "BackendPipeline.h"
 #include "RuntimeImport.h"
+#include "SpecializationCensus.h"
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_layout.h"
 #include "tsllvm_value.h"
@@ -20,6 +21,7 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DIBuilder.h"
 #include "llvm/IR/DerivedTypes.h"
+#include "llvm/IR/DiagnosticHandler.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
@@ -792,6 +794,11 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
       }
     }
   }
+  std::optional<SpecializationCensus> census;
+  if (opts.flags & TsllvmPrintSpecialization) {
+    census.emplace();
+    census->tagProgram(*program);
+  }
   timer.begin(timings ? &timings->runtime_link : nullptr);
   llvm::GlobalVariable *featureFlag = nullptr;
   if (separateRuntime) {
@@ -917,7 +924,16 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
       llvm::reportAndResetTimings();
     llvm::TimePassesIsEnabled = previousTiming;
   });
-  optimize(*mod, tm, opts);
+  if (census) {
+    census->tagLinked(*mod);
+    auto previous = llctx.getDiagnosticHandler();
+    llctx.setDiagnosticHandler(census->handler());
+    optimize(*mod, tm, opts);
+    llctx.setDiagnosticHandler(std::move(previous));
+    census->report(*mod, llvm::errs());
+  } else {
+    optimize(*mod, tm, opts);
+  }
   expandStackGuards(*mod, !library, !library && !separateRuntime);
   if (requirements) {
     *requirements |= programIntlRequirements(*mod);
