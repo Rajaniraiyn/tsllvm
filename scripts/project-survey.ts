@@ -283,8 +283,10 @@ export function classifyCompile(m: Measured): { status: CompileStatus; diagnosti
   if (m.code === 0) return { status: "ok" };
   const diagnostic = firstDiagnostic(m.stderr);
   const diagnostics = allDiagnostics(m.stderr);
-  if (m.signal || (m.code !== null && m.code >= 128) || m.code === 101 || /panicked at/.test(m.stderr))
-    return { status: "crash", diagnostic: diagnostic ?? `exit ${m.code ?? m.signal}` };
+  if (m.signal || (m.code !== null && m.code >= 128) || m.code === 101 || /panicked at/.test(m.stderr)) {
+    const tail = m.stderr.trim().split("\n").filter((line) => !line.startsWith("timeout: ")).slice(-6).join(" | ");
+    return { status: "crash", diagnostic: `exit ${m.code ?? m.signal}: ${tail || "no output"}`.slice(0, 600) };
+  }
   const construct = diagnostic && /not supported yet: (.+)$/.exec(diagnostic)?.[1];
   if (construct) return { status: apiPattern.test(construct) ? "node-api" : "unsupported", diagnostic, diagnostics };
   return { status: "compiler-error", diagnostic: diagnostic ?? `exit ${m.code}`, diagnostics };
@@ -425,7 +427,7 @@ async function surveyRun(project: Project, cwd: string, entries: { entry: string
   if (project.tier === 2) {
     // Separate TypeScript syntax and resolution from the rest: compile TypeScript's own CommonJS output too.
     const probe = await compile(compiler, entries.nodeEntry, "survey-js.exe", project, cwd);
-    result.jsProbe = { status: probe.status, diagnostic: probe.diagnostic && blockerKey(probe.diagnostic) };
+    result.jsProbe = { status: probe.status, diagnostic: probe.diagnostic && (probe.status === "crash" ? probe.diagnostic : blockerKey(probe.diagnostic)) };
     if (probe.status === "ok") {
       const got = await measure(["./survey-js.exe", ...args], { cwd, env, seconds: limits.runSeconds, memory: limits.runMemory });
       result.jsProbe.run = compareRuns(want, got).status;

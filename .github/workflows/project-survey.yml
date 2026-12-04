@@ -63,7 +63,7 @@ jobs:
       - name: Survey shard
         env:
           SHARD: ${{ matrix.shard }}/8
-          PROJECTS: ${{ inputs.projects }}
+          PROJECTS: ${{ inputs.projects || 'ts-superstruct' }}
         run: |
           ulimit -c 0
           test -x /usr/bin/time || sudo apt-get install -y --no-install-recommends time
