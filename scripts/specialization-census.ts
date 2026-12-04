@@ -22,6 +22,7 @@ export interface Entry {
   removed: number;
   cold: number;
   general: number;
+  constantArgs?: number;
   body: boolean;
   size: number;
   memory?: string;
@@ -38,6 +39,7 @@ export interface Census {
   blockers: Record<string, number>;
   entries: Entry[];
   residual: { callee: string; calls: number; memory?: string }[];
+  loopClobbers?: { callee: string; calls: number; memory?: string; opaque?: string[] }[];
   remarks: Record<string, { passed: number; missed: number; analysis: number; reasons: Record<string, number> }>;
 }
 interface Result { set: string; id: string; status: "ok" | "failed"; compileMs: number; error?: string; census?: Census }
@@ -139,16 +141,23 @@ export function report(results: Result[]): string {
   const remarks: Record<string, { passed: number; missed: number; analysis: number }> = {};
   const reasons: Record<string, Record<string, number>> = {};
   const memoryOfGeneral: Record<string, number> = {};
+  const clobbers: Record<string, number> = {};
+  const clobberInfo: Record<string, { memory?: string; opaque?: string[] }> = {};
   for (const { census } of ok) {
     for (const [k, v] of Object.entries(census!.blockers)) add(blockers, k, v);
     for (const e of census!.entries) {
       const into = entries.get(e.callee) ?? { ...e, sites: 0, inlined: 0, removed: 0, cold: 0, general: 0, blockers: {}, programs: 0 };
       into.programs++;
       for (const k of ["sites", "inlined", "removed", "cold", "general"] as const) into[k] += e[k];
+      into.constantArgs = (into.constantArgs ?? 0) + (e.constantArgs ?? 0);
       for (const [b, n] of Object.entries(e.blockers)) add(into.blockers, b, n);
       if (e.memory) into.memory = e.memory;
       if (e.general) add(memoryOfGeneral, e.memory ?? "(deleted)", e.general);
       entries.set(e.callee, into);
+    }
+    for (const c of census!.loopClobbers ?? []) {
+      add(clobbers, c.callee, c.calls);
+      clobberInfo[c.callee] = { memory: c.memory, opaque: c.opaque };
     }
     for (const r of census!.residual) {
       add(residual, r.callee, r.calls);
@@ -171,6 +180,17 @@ export function report(results: Result[]): string {
   for (const e of [...entries.values()].sort((a, b) => b.sites - a.sites || a.callee.localeCompare(b.callee)).slice(0, 40)) {
     const [main] = top(e.blockers, 1);
     lines.push(`| \`${e.callee}\` | ${e.programs} | ${e.sites} | ${e.inlined} | ${e.removed} | ${e.cold} | ${e.general} | ${e.body ? e.size : "decl"} | ${e.memory ?? "–"} | ${main ? `${main[0]} (${main[1]})` : "–"} |`);
+  }
+  const constant = [...entries.values()].filter((e) => e.constantArgs).sort((a, b) => b.constantArgs! - a.constantArgs! || a.callee.localeCompare(b.callee));
+  lines.push("", "General sites whose arguments are all constants after optimization: candidates for folding or build-time execution when the entry is idempotent (top 20):", "",
+    "| Entry point | Constant-argument general sites | General | Memory |", "| --- | ---: | ---: | --- |");
+  for (const e of constant.slice(0, 20)) lines.push(`| \`${e.callee}\` | ${e.constantArgs} | ${e.general} | ${e.memory ?? "–"} |`);
+  lines.push("", "Calls that may write memory inside loops of program code, hot paths only (top 20). LICM and GVN must assume each clobbers every load in its loop. \"Opaque\" lists what the callee's body calls that LLVM cannot see through:", "",
+    "| Callee | Calls in loops | Memory | Opaque calls in its body |", "| --- | ---: | --- | --- |");
+  for (const [callee, n] of top(clobbers, 20)) {
+    const info = clobberInfo[callee] ?? {};
+    const opaque = info.opaque ?? [];
+    lines.push(`| \`${callee}\` | ${n} | ${info.memory ?? "–"} | ${opaque.length ? opaque.slice(0, 6).map((o) => `\`${o}\``).join(", ") + (opaque.length > 6 ? ", …" : "") : "–"} |`);
   }
   lines.push("", "Calls left in program code by inlined runtime bodies, hot paths only (top 20):", "", "| Callee | Calls | Memory |", "| --- | ---: | --- |");
   for (const [callee, n] of top(residual, 20)) lines.push(`| \`${callee}\` | ${n} | ${residualMemory[callee] ?? "–"} |`);
