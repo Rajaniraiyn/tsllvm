@@ -21,6 +21,9 @@ const regexpPath = /^(?:runtime\/(?:regexp\/|abi\/tsllvm_regexp)|tests\/e2e\/reg
 const atomicsPath = /^(?:runtime\/(?:binary|async)\/tsllvm_atomics.*\.c|tests\/e2e\/arrays\/atomics-.*\.js|(?:tests\/filecheck|crates\/tsllvm-backend\/tests\/mlir)\/Conversion\/atomics-.*\.mlir)$/;
 const test262InputPath = /^(?:scripts\/test262|conformance\/test262(?:-exec\.txt|-parse\.txt|\.revision)$|\.github\/workflows\/(?:run-)?test262-exec\.yml$)/;
 
+// The project survey runs in its own workflow (project-survey.yml), not in PR CI.
+const surveyPath = /^(?:scripts\/project-survey[.-]|conformance\/project-survey\/|\.github\/workflows\/project-survey\.yml$)/;
+
 const intlProviderPath = /^(?:runtime\/(?:(?:icu|intl)\/|abi\/tsllvm_intl_)|tests\/intl\/|scripts\/intl-|\.github\/workflows\/build-intl-provider\.yml|mise\.toml$|mise\.lock$)/;
 
 const intlRuntimePath = /^(?:tests\/e2e\/intl\/with-provider\/|tests\/filecheck\/intl-|crates\/tsllvm(?:-frontend\/src\/codegen|\/src\/driver)\/intl(?:\/[a-z_]+)?\.rs|crates\/tsllvm-backend\/(?:cpp\/.*(?:Intl|Locale)\w*\.(?:td|inc|h)|tests\/mlir\/intl-)|scripts\/difftest\.ts)/;
@@ -99,6 +102,9 @@ export function planCI({
         selected.add("filecheck");
       } else if (path.startsWith("bench/") || path === "scripts/bench.ts" || path === "scripts/typed-bench.ts") {
         selected.add("bench");
+      } else if (surveyPath.test(path)) {
+        selected.add("frontend");
+        selected.add("workflows");
       } else {
         checks.forEach((job) => selected.add(job));
         reason = "paths select all general checks";
