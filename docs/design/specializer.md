@@ -9,15 +9,15 @@ The evidence comes from two places:
 
 ## 1. What the evidence says
 
-**Most specialization already happens in LLVM.** The runtime is linked as bitcode into the program module before an ordinary O2 pipeline runs. The census covers 453,462 runtime call sites in 85 compiled programs. Of those, 85.9% end up inlined, 1.1% are folded or deleted, and 0.3% remain only on cold guard-miss or exception paths. 12.7% stay general.
+**Most specialization already happens in LLVM.** The runtime is linked as bitcode into the program module before an ordinary O2 pipeline runs. The census covers 501,926 runtime call sites in 86 compiled programs. Of those, 85.4% end up inlined, 1.5% are folded or deleted, and 0.4% remain only on cold guard-miss or exception paths. 12.7% stay general.
 
 **The rest is blocked by size, not by opacity.**
 
-- 89% of the general sites are blocked by the inliner's cost model (`TooCostly`), 51,170 of 57,454. The callee is visible but too large at that site, or the caller has used its budget.
-- 10.9% are `noinline` by design: the stack guard (5,600) and cold reporting thunks (684).
+- 89% of the general sites are blocked by the inliner's cost model (`TooCostly`), 56,970 of 63,870. The callee is visible but too large at that site, or the caller has used its budget.
+- 10.8% are `noinline` by design: the stack guard (6,215) and cold reporting thunks (685).
 - Indirect calls and bodyless declarations do not appear at the sites the program itself makes.
 
-The largest single entry is the literal-property inline cache (`tsllvm_rt_object_get_literal`, 77 instructions, 24,905 of 25,056 sites general). The first slice (§9) makes its hit path inlinable.
+The largest single entry is the literal-property inline cache (`tsllvm_rt_object_get_literal`, 77 instructions, 28,254 of 28,405 sites general). The first slice (§9) splits its hit path from the rest. That alone does not bring it under the threshold on Octane: the split entry is still `TooCostly` at all 156 Richards sites.
 
 **What is left after inlining is the blocker for the next step.** Inlined runtime bodies leave calls behind in program code. Their effects stop LLVM from forwarding or hoisting loads:
 
@@ -28,19 +28,19 @@ The largest single entry is the literal-property inline cache (`tsllvm_rt_object
 
 Almost every remaining callee has inferred memory effects `any`. In program functions:
 
-- LICM reports 240,056 loads that it cannot hoist "because the loop may invalidate its value", against 62,637 hoists.
-- GVN reports 2.2 million clobbered loads, against 32,178 eliminations.
+- LICM reports 247,544 loads that it cannot hoist "because the loop may invalidate its value", against 65,484 hoists.
+- GVN reports 2.7 million clobbered loads, against 33,965 eliminations.
 
 **LLVM's specializing passes mostly do not fire on our code.**
 
 | Pass | Runs in our O2 pipeline | Fires on our code | Why not |
 |---|---|---|---|
-| Inliner | yes | 85.9% of runtime sites | size budget (§6) |
+| Inliner | yes | 85.4% of runtime sites | size budget (§6) |
 | IPSCCP | yes | constant propagation of link features and arguments | — |
 | Function specialization (inside IPSCCP) | yes; `-force-specialization` produces about 20,000 clones on Richards | no clones on any benchmark | profitability thresholds: minimum function size, minimum savings, `funcspec-on-address` off. The constants it would key on (closure entry pointers, intrinsic IDs) mostly sit in memory, not in arguments |
 | GlobalOpt static-constructor evaluator (`Evaluator.cpp`) | yes | never | there are no `llvm.global_ctors`; module initialization runs from `main`. The evaluator also refuses loops, executes each block at most once, and cannot call declarations |
-| Loop vectorizer | yes | 1 loop of about 4,300 rejected candidates, across all three sets | calls in loop bodies (the most common reason), values used outside the loop that are not reductions, unknown trip counts. The `Float64Array` sum is rejected because the FP reduction cannot be reordered. That is correct: JavaScript addition is not associative |
-| SLP vectorizer | yes | 72 trees; 141,519 candidates rejected | "not beneficial": scalar boxed code has few isomorphic operations |
+| Loop vectorizer | yes | 1 loop of about 4,400 rejected candidates, across all three sets | calls in loop bodies (the most common reason), values used outside the loop that are not reductions, unknown trip counts. The `Float64Array` sum is rejected because the FP reduction cannot be reordered. That is correct: JavaScript addition is not associative |
+| SLP vectorizer | yes | 74 trees; 162,896 candidates rejected | "not beneficial": scalar boxed code has few isomorphic operations |
 | LICM, GVN | yes | partly | loads clobbered by calls with unknown effects |
 | Loop unswitching, versioning LICM | trivial unswitching only | — | `simple-loop-unswitch<no-nontrivial>` at O2; LoopVersioningLICM is not in the pipeline |
 
@@ -192,7 +192,7 @@ The difftest matrix runs with hints off, on and lie (principle 5). A CI job adds
 
 The inliner's reason covers two cases. In the first, the callee is large: `object_get_literal`, `object_get`, `construct` and `array_method`. The fix is rule 1: split the entry.
 
-In the second, the callee is small but the caller is huge: `tsllvm_rt_truthy` at 23 instructions and `stack_leave` at 27 are `TooCostly` at 5,024 and 4,419 sites, mostly in survey programs. A 23-instruction callee is under the threshold on its own, so these sites point to callers that have exhausted their budget. The census does not yet record the caller's size, so the next census change adds it before acting. If large module-scope functions of bundles are confirmed as the callers, raising the threshold does not fix this. The fix is in the front end: split module initialization into functions of bounded size so that each gets its own inlining budget.
+In the second, the callee is small but the caller is huge: `tsllvm_rt_truthy` at 23 instructions and `stack_leave` at 27 are `TooCostly` at 5,360 and 4,646 sites, mostly in survey programs. A 23-instruction callee is under the threshold on its own, so these sites point to callers that have exhausted their budget. The census does not yet record the caller's size, so the next census change adds it before acting. If large module-scope functions of bundles are confirmed as the callers, raising the threshold does not fix this. The fix is in the front end: split module initialization into functions of bounded size so that each gets its own inlining budget.
 
 ## 7. Related systems: what we take and reject
 
@@ -227,7 +227,7 @@ The census itself is part of every step. A PR that adds a runtime general path r
 | Step | Change | Deletes | Gate |
 |---|---|---|---|
 | 0 | `--print specialization` census and inventory (#1055) | — | tables in measurements |
-| 1 | Literal-property reads: inlinable hit path; hint as a constant argument (#1056) | `tsllvm_rt_object_get_hinted` entry, manifest row and backend branch | `ci:bench` paired and typed gates, size, Test262 |
+| 1 | Literal-property reads: hit path split from the rest; hint as a constant argument (#1056) | `tsllvm_rt_object_get_hinted` entry, manifest row and backend branch | `ci:bench` paired and typed gates, size, Test262 |
 | 2 | Same rule for `object_set_literal`, `array_method`/`array_invoke`, `construct`, `stable_own_data`, `regexp_push`, `object_get` | the `_number_key`/`_i32_key`/`elements_hinted` variants, once a range or kind fact selects the path (`dense_access.c` 67 lines, `element_hints.c` 21, the ObjectLowering selection 66) | same, plus the census general share down |
 | 3 | Eager realm initialization and static literal strings | `tsllvm_rt_string_lit` lazy caches; `init_function`/`materialize_native` on the lookup path | startup (`hot-startup`) and size gates; residual `str_from_wtf8`/`init_intrinsics` near 0 |
 | 4 | Allocator attributes and the exception accessor (§2.1 rule 3); `-fno-builtin-pow` | — | LICM "may invalidate" count down; bench gate |
