@@ -104,10 +104,6 @@ static tsv call_site_file(const uint8_t *site) {
                : TSV_NULL;
 }
 
-static bool call_site_has_flag(const uint8_t *site, uint32_t flag) {
-  return (tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) & flag) != 0;
-}
-
 static tsv call_site_coordinate(const uint8_t *site, size_t offset,
                                 uint32_t absent) {
   uint32_t coordinate = tsllvm_source_read_u32(site + offset);
@@ -134,7 +130,9 @@ static tsv call_site_type(tsv receiver, const uint8_t *site) {
   tsv type = call_site_value(receiver, call_site_type_key());
   if (type != TSV_UNDEFINED)
     return type;
-  return stack_site_is_combinator(site) ? from_str(ascii("Promise")) : TSV_NULL;
+  return stack_site_has_flag(site, TSLLVM_STACK_COMBINATOR)
+             ? from_str(ascii("Promise"))
+             : TSV_NULL;
 }
 
 static tsv call_site_method(tsv receiver) {
@@ -157,40 +155,37 @@ static tsv call_site_string(tsv receiver, const uint8_t *site) {
          call_site_coordinate(site, TSLLVM_STACK_ENCLOSING_COLUMN, 0))         \
   METHOD(getEnclosingLineNumber,                                               \
          call_site_coordinate(site, TSLLVM_STACK_ENCLOSING_LINE, 0))           \
-  METHOD(getEvalOrigin, call_site_has_flag(site, TSLLVM_STACK_EVAL)            \
+  METHOD(getEvalOrigin, stack_site_has_flag(site, TSLLVM_STACK_EVAL)           \
                             ? call_site_file(site)                             \
                             : TSV_UNDEFINED)                                   \
-  METHOD(getFileName, call_site_has_flag(site, TSLLVM_STACK_EVAL)              \
+  METHOD(getFileName, stack_site_has_flag(site, TSLLVM_STACK_EVAL)             \
                           ? TSV_UNDEFINED                                      \
                           : call_site_file(site))                              \
   METHOD(getFunction, call_site_value(receiver, call_site_function_key()))     \
-  METHOD(getFunctionName, tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &  \
-                                  TSLLVM_STACK_COMMONJS_ENTRY                  \
-                              ? TSV_NULL                                       \
-                              : call_site_name(receiver, site))                \
+  METHOD(getFunctionName,                                                      \
+         stack_site_has_flag(site, TSLLVM_STACK_COMMONJS_ENTRY)                \
+             ? TSV_NULL                                                        \
+             : call_site_name(receiver, site))                                 \
   METHOD(getLineNumber, call_site_coordinate(site, TSLLVM_STACK_LINE, 0))      \
   METHOD(getMethodName, call_site_method(receiver))                            \
   METHOD(getPosition,                                                          \
          call_site_coordinate(site, TSLLVM_STACK_POSITION, UINT32_MAX))        \
   METHOD(getPromiseIndex, call_site_promise_index(receiver))                   \
   METHOD(getScriptNameOrSourceURL,                                             \
-         !call_site_has_flag(site, TSLLVM_STACK_EVAL) ||                       \
-                 call_site_has_flag(site, TSLLVM_STACK_EVAL_SOURCE_URL)        \
+         !stack_site_has_flag(site, TSLLVM_STACK_EVAL) ||                      \
+                 stack_site_has_flag(site, TSLLVM_STACK_EVAL_SOURCE_URL)       \
              ? call_site_file(site)                                            \
              : TSV_UNDEFINED)                                                  \
   METHOD(getThis, call_site_value(receiver, call_site_receiver_key()))         \
   METHOD(getTypeName, call_site_type(receiver, site))                          \
   METHOD(isAsync,                                                              \
-         from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
-                   TSLLVM_STACK_ASYNC))                                        \
+         from_bool(stack_site_has_flag(site, TSLLVM_STACK_ASYNC))              \
   METHOD(isConstructor,                                                        \
-         from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
-                   TSLLVM_STACK_CONSTRUCTOR))                                  \
-  METHOD(isEval, from_bool(call_site_has_flag(site, TSLLVM_STACK_EVAL)))       \
+         from_bool(stack_site_has_flag(site, TSLLVM_STACK_CONSTRUCTOR))        \
+  METHOD(isEval, from_bool(stack_site_has_flag(site, TSLLVM_STACK_EVAL)))      \
   METHOD(isNative, TSV_FALSE)                                                  \
   METHOD(isPromiseAll,                                                         \
-         from_bool(tsllvm_source_read_u32(site + TSLLVM_STACK_FLAGS) &         \
-                   TSLLVM_STACK_PROMISE_ALL))                                  \
+         from_bool(stack_site_has_flag(site, TSLLVM_STACK_PROMISE_ALL))        \
   METHOD(isToplevel,                                                           \
          from_bool(call_site_value(receiver, call_site_toplevel_key()) !=      \
                    TSV_FALSE))                                                 \
