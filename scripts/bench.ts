@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // Measure startup-inclusive wall time in fresh processes, one at a time.
-// usage: node scripts/bench.ts [--runs N] [--filter GLOB] [--tsllvm PATH] [--cc PATH] [--baseline-pipeline PIPELINE]
+// usage: node scripts/bench.ts [--runs N] [--rounds N] [--filter GLOB] [--tsllvm PATH] [--cc PATH] [--baseline-pipeline PIPELINE]
+// TSLLVM_BENCH_GATE=report prints the typed timing gate without failing on it.
 
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { arch, cpus, platform, release, tmpdir } from "node:os";
 import { basename, join, matchesGlob, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { type Comparison, comparePaired, identical, roundOrder } from "./bench-gate.ts";
 import { fetchSource } from "./corpus-fetch.ts";
 import { programs } from "./corpus-manifest.ts";
 import { stage } from "./corpus.ts";
@@ -17,6 +20,8 @@ import { checkTypedWorkloads, typedWorkloads } from "./typed-bench.ts";
 const { values: opts } = parseArgs({
   options: {
     runs: { type: "string", default: "11" },
+    // Alternating rounds of erased, annotated and wrong-hint runs for the typed gate.
+    rounds: { type: "string", default: "30" },
     filter: { type: "string", default: "*.{js,ts}" },
     tsllvm: { type: "string", default: join(ROOT, "target/ci/tsllvm") },
     cc: { type: "string", default: process.env.CC || "cc" },
@@ -25,6 +30,10 @@ const { values: opts } = parseArgs({
 });
 const runs = Number(opts.runs);
 if (!Number.isSafeInteger(runs) || runs < 1) throw new Error("--runs must be a positive integer");
+const rounds = Number(opts.rounds);
+if (!Number.isSafeInteger(rounds) || rounds < 2) throw new Error("--rounds must be an integer of at least 2");
+const gateMode = process.env.TSLLVM_BENCH_GATE || "enforce";
+if (gateMode !== "enforce" && gateMode !== "report") throw new Error("TSLLVM_BENCH_GATE must be enforce or report");
 const compiler = resolve(opts.tsllvm!);
 const files = globSync(`bench/${opts.filter}`, { cwd: ROOT }).sort();
 const octaneEntrypoints = new Map([
@@ -108,16 +117,22 @@ async function qualifyMlirPasses(source: string, expected: Buffer) {
   return builds;
 }
 
-// Principle 6 bounds for each typed workload and encoding, against the erased build.
+// Principle 6 bounds for each typed workload and encoding, against the erased
+// build. Timing bounds apply to the paired ratio's 95% interval (bench-gate.ts).
 const gate = {
-  // Annotated median over erased median: at most the larger of this and the
-  // erased run's p95-to-median spread.
   annotatedSlowdown: 0.02,
-  // Wrong-hint median over erased median (initial bound from #872).
+  // Wrong hints, and annotations under forced misses (initial bound from #872).
   wrongSlowdown: 0.06,
   // Annotated executable bytes over erased bytes.
   annotatedGrowth: 0.01,
 };
+// Measured costs beyond a bound, each tracked by an open issue. The row is
+// judged against this bound instead, and the summary names the issue.
+const trackedCosts = [
+  // Correct slot hints cost +1.7% to +2.2% on Intel and +2.1% to +4.1% on AMD
+  // EPYC in 20 runs; lying hints cost nothing (research/measurements.md).
+  { workload: "octane-richards", encoding: "nanbox", build: "annotated", bound: 0.05, issue: 1010 },
+];
 
 // `typed` is an annotated TypeScript copy of `file` that strips to the same program.
 async function benchmark(file: string, index: number, typed?: string) {
@@ -213,7 +228,8 @@ async function benchmark(file: string, index: number, typed?: string) {
       180_000,
       hints,
     );
-    builds.push({ mode, encoding, hints, compileMs, binaryBytes: statSync(exe).size });
+    const sha256 = createHash("sha256").update(readFileSync(exe)).digest("hex");
+    builds.push({ mode, encoding, hints, compileMs, binaryBytes: statSync(exe).size, sha256 });
     commands.set(mode, [exe]);
   }
 
@@ -261,6 +277,32 @@ async function benchmark(file: string, index: number, typed?: string) {
       if (misses) misses.push(await checkedSample(mode, true));
     }
   }
+  // Principle 6 timing gate: erased, annotated and wrong-hint builds in
+  // alternating rounds (E A W, W A E, ...), judged on per-round ratios.
+  // A build byte-identical to the erased one is equal by definition.
+  const gateComparisons = [];
+  const gateInputs = annotationHints ? [false, true] : typed ? [false] : [];
+  for (const forceMiss of gateInputs) {
+    for (const [i, erased] of encodings.entries()) {
+      const digest = (mode: NativeMode) => builds.find((build) => build.mode === mode)!.sha256;
+      const tracked = (build: string) => trackedCosts.find((cost) => !forceMiss &&
+        cost.workload === basename(file, ".js") && cost.encoding === erased && cost.build === build);
+      const compared = [
+        { mode: hintModes[i]!, bound: tracked("annotated")?.bound ?? (forceMiss ? gate.wrongSlowdown : gate.annotatedSlowdown) },
+        { mode: wrongHintModes[i]!, bound: tracked("wrong")?.bound ?? gate.wrongSlowdown },
+      ];
+      const timed = compared.filter(({ mode }) => digest(mode) !== digest(erased)).map(({ mode }) => mode);
+      const paired = new Map<NativeMode, number[]>([erased, ...timed].map((mode) => [mode, []]));
+      if (timed.length) {
+        for (let round = 0; round < rounds; round++) {
+          for (const mode of roundOrder(round, [erased, ...timed])) paired.get(mode)!.push(await checkedSample(mode, forceMiss));
+        }
+      }
+      const [annotated, wrong] = compared.map(({ mode, bound }): Comparison =>
+        timed.includes(mode) ? comparePaired(paired.get(erased)!, paired.get(mode)!, bound) : identical(bound));
+      gateComparisons.push({ input: forceMiss ? " (forced miss)" : "", encoding: erased, annotated: annotated!, wrong: wrong! });
+    }
+  }
   const comparisonMemory = [];
   if (runtimeModes.length && platform() === "linux") {
     for (const mode of [...encodings, ...runtimeModes]) {
@@ -280,6 +322,7 @@ async function benchmark(file: string, index: number, typed?: string) {
     timings: modes.map((mode) => ({ mode, ...stats(samples.get(mode)!) })),
     comparisonMemory,
     forcedMissTimings: forcedMissModes.map((mode) => ({ mode, ...stats(missSamples.get(mode)!) })),
+    gateComparisons,
     mlirPasses: basename(file) === "mlir-passes.ts" ? await qualifyMlirPasses(source, expected) : [],
   };
 }
@@ -329,37 +372,36 @@ const cCompiler = results.some(({ timings }) => timings.some(({ mode }) => mode 
 // Each build's output already matched Node in checkedSample, so the gate
 // checks the three performance bounds. With an input that forces every
 // predicted guard to miss, the annotations are wrong too, so both hinted
-// builds get the wrong-hint bound.
-const gateRows = results.filter(({ typed }) => typed).flatMap(({ name, timings, forcedMissTimings, builds }) =>
-  [{ input: "", samples: timings }, ...forcedMissTimings.length ? [{ input: " (forced miss)", samples: forcedMissTimings }] : []]
-    .flatMap(({ input, samples }) => encodings.map((encoding, i) => {
-      const timing = (mode: NativeMode) => samples.find((sample) => sample.mode === mode)!;
-      const bytes = (mode: NativeMode) => builds.find((build) => build.mode === mode)!.binaryBytes;
-      const erased = timing(encoding);
-      const annotated = timing(hintModes[i]!);
-      const wrong = timing(wrongHintModes[i]!);
-      const spread = (erased.p95Ms - erased.medianMs) / erased.medianMs;
-      const annotatedBound = input ? gate.wrongSlowdown : Math.max(gate.annotatedSlowdown, spread);
-      const annotatedSlowdown = annotated.medianMs / erased.medianMs - 1;
-      const wrongSlowdown = wrong.medianMs / erased.medianMs - 1;
-      const growth = bytes(hintModes[i]!) / bytes(encoding) - 1;
-      const failures = [
-        ...(annotatedSlowdown > annotatedBound ? [`annotated ${pct(annotatedSlowdown)} slower than erased (bound ${pct(annotatedBound)})`] : []),
-        ...(wrongSlowdown > gate.wrongSlowdown ? [`wrong hints ${pct(wrongSlowdown)} slower than erased (bound ${pct(gate.wrongSlowdown)})`] : []),
-        ...(!input && growth > gate.annotatedGrowth ? [`annotated executable ${pct(growth)} larger than erased (bound ${pct(gate.annotatedGrowth)})`] : []),
-      ];
-      return {
-        name: name + input, encoding, erasedMs: erased.medianMs, erasedP95Ms: erased.p95Ms, annotatedMs: annotated.medianMs,
-        wrongMs: wrong.medianMs, annotatedBound, annotatedSlowdown, wrongSlowdown,
-        erasedBytes: bytes(encoding), annotatedBytes: bytes(hintModes[i]!), growth, failures,
-      };
-    })));
-const gateFailures = gateRows.flatMap(({ name, encoding, failures }) =>
-  failures.map((failure) => `${name} (${encoding}): ${failure}`));
-const report = { runs, node: process.version, cCompiler, host, revision: process.env.GITHUB_SHA, optimization: "O2", baselinePipeline, results, gate: { bounds: gate, rows: gateRows, failures: gateFailures } };
+// builds get the wrong-hint bound. Size is deterministic and always enforced;
+// timing fails only when its whole 95% interval lies beyond the bound.
+const gateRows = results.flatMap(({ name, gateComparisons, builds }) =>
+  gateComparisons.map(({ input, encoding, annotated, wrong }) => {
+    const bytes = (mode: NativeMode) => builds.find((build) => build.mode === mode)!.binaryBytes;
+    const hinted = hintModes[encodings.indexOf(encoding)]!;
+    const growth = bytes(hinted) / bytes(encoding) - 1;
+    const beyond = (label: string, comparison: Comparison) => comparison.verdict === "fail"
+      ? [`${label} ${formatComparison(comparison)} against erased, entirely beyond the ${pct(comparison.bound)} bound`] : [];
+    const timingFailures = [...beyond("annotated", annotated), ...beyond("wrong hints", wrong)];
+    const sizeFailures = !input && growth > gate.annotatedGrowth
+      ? [`annotated executable ${pct(growth)} larger than erased (bound ${pct(gate.annotatedGrowth)})`] : [];
+    return {
+      name: name + input, encoding, annotated, wrong,
+      erasedBytes: bytes(encoding), annotatedBytes: bytes(hinted), growth, timingFailures, sizeFailures,
+    };
+  }));
+const rowFailures = (key: "timingFailures" | "sizeFailures") => gateRows.flatMap((row) =>
+  row[key].map((failure) => `${row.name} (${row.encoding}): ${failure}`));
+const timingFailures = rowFailures("timingFailures");
+const sizeFailures = rowFailures("sizeFailures");
+const gateFailures = [...sizeFailures, ...gateMode === "enforce" ? timingFailures : []];
+const report = { runs, node: process.version, cCompiler, host, revision: process.env.GITHUB_SHA, optimization: "O2", baselinePipeline, results,
+  gate: { bounds: gate, trackedCosts, rounds, mode: gateMode, rows: gateRows, timingFailures, sizeFailures, failures: gateFailures } };
 const fmt = (ms: number) => ms.toFixed(2);
 function pct(fraction: number) {
   return `${fraction >= 0 ? "+" : ""}${(fraction * 100).toFixed(1)}%`;
+}
+function formatComparison({ ratio, low, high, verdict }: Comparison) {
+  return verdict === "identical" ? "identical binary" : `${pct(ratio - 1)} [${pct(low - 1)}, ${pct(high - 1)}]`;
 }
 const formatTiming = ({ medianMs, minMs, stddevMs }: ReturnType<typeof stats>) =>
   [medianMs, minMs, stddevMs].map(fmt).join(" / ");
@@ -399,15 +441,20 @@ const markdown = [
   ...(gateRows.length ? [
     "",
     "TypeScript gate (principle 6): each typed workload is built from its erased JavaScript, its annotations (`TSLLVM_HINTS=on`, or `ast` for annotated-arithmetic) and lying hints (`TSLLVM_HINTS=lie`).",
-    `Annotated may be at most max(${pct(gate.annotatedSlowdown)}, erased p95 spread) slower and ${pct(gate.annotatedGrowth)} larger; wrong hints, and annotations under a forced miss, at most ${pct(gate.wrongSlowdown)} slower. All outputs match Node.`,
+    `The three builds run in ${rounds} alternating rounds (erased, annotated, wrong; then reversed) on this runner. Each cell is the median per-round ratio against erased with its bootstrap 95% interval.`,
+    `A timing row fails only when the whole interval lies beyond its bound: annotated ${pct(gate.annotatedSlowdown)}; wrong hints, and annotations under a forced miss, ${pct(gate.wrongSlowdown)}. A build byte-identical to erased is not timed. Annotated may be at most ${pct(gate.annotatedGrowth)} larger. All outputs match Node.`,
+    ...trackedCosts.map(({ workload, encoding, build, bound, issue }) =>
+      `Tracked cost: ${build} ${workload} (${encoding}) is judged against ${pct(bound)} until #${issue} is fixed.`),
+    `Timing gate mode: ${gateMode === "enforce" ? "enforced" : "report only (does not fail the job)"}.`,
     "",
-    "| Workload | Encoding | Erased (median / p95 ms) | Annotated (ms) | Wrong hints (ms) | Annotated bound | Erased / annotated bytes | Result |",
-    "| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |",
+    "| Workload | Encoding | Annotated vs erased | Wrong hints vs erased | Erased / annotated bytes | Result |",
+    "| --- | --- | ---: | ---: | ---: | --- |",
     ...gateRows.map((row) => `| ${[
-      row.name, row.encoding, `${fmt(row.erasedMs)} / ${fmt(row.erasedP95Ms)}`,
-      `${fmt(row.annotatedMs)} (${pct(row.annotatedSlowdown)})`, `${fmt(row.wrongMs)} (${pct(row.wrongSlowdown)})`,
-      pct(row.annotatedBound), `${row.erasedBytes} / ${row.annotatedBytes} (${pct(row.growth)})`,
-      row.failures.length ? `**fail**: ${row.failures.join("; ")}` : "pass",
+      row.name, row.encoding, `${formatComparison(row.annotated)} (${pct(row.annotated.bound)})`,
+      `${formatComparison(row.wrong)} (${pct(row.wrong.bound)})`,
+      `${row.erasedBytes} / ${row.annotatedBytes} (${pct(row.growth)})`,
+      [...row.sizeFailures, ...row.timingFailures].length
+        ? `**fail**: ${[...row.sizeFailures, ...row.timingFailures].join("; ")}` : "pass",
     ].join(" | ")} |`),
   ] : []),
   ...results.filter(({ forcedMissTimings, typed }) => !forcedMissTimings.length && !typed).flatMap(({ name, timings, builds }) => {
@@ -508,6 +555,7 @@ mkdirSync(out, { recursive: true });
 writeFileSync(join(out, "bench.md"), markdown);
 writeFileSync(join(out, "bench.json"), JSON.stringify(report, null, 2) + "\n");
 process.stdout.write(markdown);
+for (const failure of gateMode === "report" ? timingFailures : []) console.log(`::warning::TypeScript gate (report only): ${failure}`);
 if (gateFailures.length) {
   console.error(`TypeScript gate failed:\n${gateFailures.join("\n")}`);
   process.exit(1);

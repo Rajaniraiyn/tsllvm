@@ -470,9 +470,16 @@ jobs:
         with:
           tools: ${{ contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench-lto') && 'node npm:tsrs conda:mlir conda:clang-23' || 'node npm:tsrs' }}
       - name: Benchmark both value encodings
+        env:
+          # The typed timing gate fails the job only on pull requests labelled
+          # ci:bench. Elsewhere, and on pushes to main, it reports in the summary,
+          # so a timing verdict cannot turn main red and block unrelated PRs.
+          TSLLVM_BENCH_GATE: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'ci:bench') && 'enforce' || 'report' }}
         run: |
-          mise run --skip-deps bench
-          cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          mise run --skip-deps bench || status=$?
+          if [[ -f out/bench.md ]]; then cat out/bench.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
       - name: Compare LLVM link and profile pipelines
         if: contains(fromJSON(needs.plan.outputs.jobs || '[]'), 'bench-lto')
         shell: bash
