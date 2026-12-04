@@ -1,20 +1,18 @@
 // Fetch only the pinned files needed by the corpus. No package installation.
-import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { fetchPinned, pool, ROOT } from "./lib.ts";
+import { fetchPinned, hasDigest, pool, ROOT } from "./lib.ts";
 import { type SourceId, sources } from "./corpus-manifest.ts";
 
 export async function fetchSource(id: SourceId): Promise<Map<string, Buffer>> {
   const { repo, revision, files } = sources[id];
   const cache = join(ROOT, ".cache/corpus", id, revision);
   const entries = await pool(Object.entries(files), 4, async ([file, sha]) => {
-    const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
     const path = join(cache, file);
     const cached = await readFile(path).catch((error: NodeJS.ErrnoException) => {
       if (error.code !== "ENOENT") throw error;
     });
-    if (cached && digest(cached) === sha) return [file, cached] as const;
+    if (cached && hasDigest(cached, sha)) return [file, cached] as const;
 
     const bytes = await fetchPinned(`https://raw.githubusercontent.com/${repo}/${revision}/${file}`, sha);
 

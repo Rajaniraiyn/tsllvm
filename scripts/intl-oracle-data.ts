@@ -1,10 +1,11 @@
 // Extract the common-data input for a native ICU provider from the pinned
 // Linux Node distribution. The generated program does not depend on Node.
 import { execFileSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { closeSync, openSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { endianness } from "node:os";
 import { basename, dirname } from "node:path";
+import { hasDigest } from "./lib.ts";
 
 const version = "26.13.1";
 export const dataFile = "icudt78l.dat";
@@ -64,7 +65,7 @@ export function extractOracleData(output: string): void {
     closeSync(node);
   }
 
-  if (createHash("sha256").update(data).digest("hex") !== digest) {
+  if (!hasDigest(data, digest)) {
     throw new Error("Node ICU common-data digest does not match the oracle pin");
   }
   const temporary = `${output}.${randomUUID()}.tmp`;
