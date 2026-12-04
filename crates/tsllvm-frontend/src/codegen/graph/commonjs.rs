@@ -365,6 +365,7 @@ impl Module<'_, '_> {
         open.emit_exception_exit();
         FunctionBuilder::dyn_value(&format!("mod{id}.open"))
             .arguments("%parent: !dyn.value")
+            .closed(true)
             .write(out, &open.body);
     }
 

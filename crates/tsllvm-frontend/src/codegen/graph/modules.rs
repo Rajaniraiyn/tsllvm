@@ -101,7 +101,9 @@ fn emit_loader(out: &mut String, linked: &Linked<'_>) {
         "{dyn_op_global} @mod{id}.started\n{dyn_op_global} @mod{id}.failed\n{dyn_op_global} @mod{id}.error",
         dyn_op_global = crate::dyn_ops::DynOp::Global
     );
-    FunctionBuilder::dyn_value(&format!("mod{id}.load")).begin(out);
+    FunctionBuilder::dyn_value(&format!("mod{id}.load"))
+        .closed(true)
+        .begin(out);
     let _ = writeln!(
         out,
         "    %started = {dyn_op_global_ref} @mod{id}.started\n    %status = {dyn_op_load} %started\n    %seen = {dyn_op_truthy} %status",
