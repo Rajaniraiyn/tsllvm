@@ -307,7 +307,10 @@ erased. The whole lying-hint interval, or the annotated one under forced
 misses, lies more than 6% above. The annotated executable is more than 1%
 larger. A build prints other output than Node. A build byte-identical to
 erased is not timed. Timing failures fail the job on pull requests labelled
-`ci:bench` and are reported elsewhere, including on pushes to main. The bounds and the first measurements
+`ci:bench` and are reported elsewhere, including on pushes to main. A measured
+cost beyond a bound that has an open issue is listed in `trackedCosts` in
+`scripts/bench.ts` with its own bound; today that is annotated NaN-box Octane
+Richards at 5%. The bounds and the first measurements
 are in [research/measurements.md](../../research/measurements.md#typescript-gate-and-guard-miss-counter).
 
 The MLIR pass qualification benchmark uses one pipeline baseline with
