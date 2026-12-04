@@ -210,18 +210,8 @@ TIME_NATIVE(with) {
   if (!time)
     return TSV_EXCEPTION;
   tsv input = tsllvm_rt_arg(args, count, 0);
-  if (!is_object(input) || temporal_plain_time(input))
-    return type_error("Expected a partial time property bag");
-  tsv calendar = get_property(input, ascii("calendar"));
-  if (calendar == TSV_EXCEPTION)
-    return calendar;
-  if (calendar != TSV_UNDEFINED)
-    return type_error("Expected a partial time property bag");
-  tsv zone = get_property(input, ascii("timeZone"));
-  if (zone == TSV_EXCEPTION)
-    return zone;
-  if (zone != TSV_UNDEFINED)
-    return type_error("Expected a partial time property bag");
+  if (!require_partial_temporal_object(input))
+    return TSV_EXCEPTION;
   double fields[TIME_FIELD_COUNT];
   for (size_t i = 0; i < TIME_FIELD_COUNT; i++)
     fields[i] = time->fields[i];
