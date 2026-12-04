@@ -28,8 +28,11 @@ original identity.
 
 - Irregexp separates generated matching control flow from the explicit
   backtracking stack and has a position-only fast path for simple greedy
-  repeats. Full state snapshots are an initial implementation here. The set
-  of live registers at each continuation can later reduce those snapshots.
+  repeats. Here a choice frame holds the continuation, the position and the
+  length of a trail of register writes; backtracking undoes the writes made
+  after the frame, as a WAM trail does. Writes with no frame below them are
+  not recorded, and a frame discarded by a lookaround keeps its entries for
+  the frames that remain.
   [V8 regexp-compiler.cc:128–243](https://github.com/v8/v8/blob/6dedd772af366e3bfd6d614b7838b525e4c87720/src/regexp/regexp-compiler.cc#L128-L243)
 - RE2's ordered NFA tracks submatch offsets and preserves prioritized choices
   with bounded matching complexity. A regular subset can use that approach

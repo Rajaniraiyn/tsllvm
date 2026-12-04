@@ -78,14 +78,18 @@ int main(int argc, char **argv) {
   rx_state state = {
       .regs = registers, .width = result.registers, .states = result.states};
   state.choices = state.choices_inline;
-  state.capacity = sizeof state.choices_inline / sizeof(uint64_t) /
-                   (rx_choice_width(&state) + 1);
+  state.capacity =
+      sizeof state.choices_inline / sizeof(uint64_t) / RX_CHOICE_WORDS;
+  state.trail = state.trail_inline;
+  state.trail_capacity =
+      sizeof state.trail_inline / sizeof(uint64_t) / RX_TRAIL_WORDS;
   start = ns();
   unsigned matched = 0;
   for (unsigned i = 0; i < 1000000; ++i) {
     memset(registers, 0xff, result.registers * sizeof *registers);
     registers[0] = 0;
     state.depth = 0;
+    state.trail_length = 0;
     state.input = i & 1u ? pass : fail;
     state.positions = (size_t)state.input->len + 1;
     matched += match(&state);
@@ -94,5 +98,7 @@ int main(int argc, char **argv) {
          (unsigned long long)((ns() - start) / 1000000), matched);
   if (state.choices != state.choices_inline)
     free(state.choices);
+  if (state.trail != state.trail_inline)
+    free(state.trail);
   return matched != 500000;
 }
