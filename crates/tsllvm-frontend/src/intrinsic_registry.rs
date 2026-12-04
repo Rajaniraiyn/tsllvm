@@ -27,7 +27,7 @@ impl Intrinsic {
     pub(crate) fn needs_runtime_dispatch(self, observed_realm: bool) -> bool {
         matches!(
             self.formatter,
-            ConsoleFormatter::Count | ConsoleFormatter::CountReset
+            ConsoleFormatter::Count | ConsoleFormatter::CountReset | ConsoleFormatter::Dir
         ) || (observed_realm
             && matches!(
                 self.formatter,

@@ -10,20 +10,20 @@
 // CHECK-LABEL: llvm.func @json_parse
 func.func @json_parse(%source: !dyn.value, %reviver: !dyn.value) -> !dyn.value {
   // CHECK: llvm.call @tsllvm_rt_builtin_JSON_parse
-  %result = dyn.intrinsic.call 75 (%source, %reviver)
+  %result = dyn.intrinsic.call 76 (%source, %reviver)
   return %result : !dyn.value
 }
 
 // CHECK-LABEL: llvm.func @json_stringify
 func.func @json_stringify(%value: !dyn.value, %replacer: !dyn.value, %space: !dyn.value) -> !dyn.value {
   // CHECK: llvm.call @tsllvm_rt_builtin_JSON_stringify
-  %result = dyn.intrinsic.call 76 (%value, %replacer, %space)
+  %result = dyn.intrinsic.call 77 (%value, %replacer, %space)
   return %result : !dyn.value
 }
 
 // CHECK-LABEL: llvm.func @json_stringify_record
 func.func @json_stringify_record(%key: !dyn.value, %value: !dyn.value) -> !dyn.value {
   // CHECK: llvm.call @tsllvm_rt_builtin_json_stringify_record
-  %result = dyn.intrinsic.call 79 (%key, %value)
+  %result = dyn.intrinsic.call 80 (%key, %value)
   return %result : !dyn.value
 }

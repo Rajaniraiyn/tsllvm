@@ -73,7 +73,8 @@ def Dyn_ConsoleMethod : I32EnumAttr<"ConsoleMethod", "native console method", [
   I32EnumAttrCase<"Group", 3, "group">,
   I32EnumAttrCase<"GroupEnd", 4, "groupEnd">,
   I32EnumAttrCase<"Count", 5, "count">,
-  I32EnumAttrCase<"CountReset", 6, "countReset">
+  I32EnumAttrCase<"CountReset", 6, "countReset">,
+  I32EnumAttrCase<"Dir", 7, "dir">
 ]> {
   let cppNamespace = "::tsllvm::dyn";
   let genSpecializedAttr = 0;

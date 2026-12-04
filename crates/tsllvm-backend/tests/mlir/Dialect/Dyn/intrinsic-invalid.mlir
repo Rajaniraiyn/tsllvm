@@ -26,6 +26,6 @@ func.func @unknown_watchpoint() {
 
 func.func @internal_identity() {
   // expected-error @+1 {{expected an intrinsic with a JavaScript binding}}
-  %value = dyn.intrinsic.value 79
+  %value = dyn.intrinsic.value 80
   return
 }
