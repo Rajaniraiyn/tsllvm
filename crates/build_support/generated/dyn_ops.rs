@@ -239,6 +239,7 @@ define_dyn_ops! {
     SloppyReceiver => "dyn.realm.sloppy_receiver",
     StableOwnData => "dyn.object.stable_own_data",
     StackEnter => "dyn.stack.enter",
+    StackGuard => "dyn.stack.guard",
     StackLeave => "dyn.stack.leave",
     StackSite => "dyn.stack.site",
     Store => "dyn.store",

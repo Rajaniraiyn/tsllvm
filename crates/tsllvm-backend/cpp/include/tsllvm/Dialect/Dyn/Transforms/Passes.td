@@ -13,4 +13,9 @@ def SplitSuspensions : Pass<"tsllvm-split-suspensions", "::mlir::ModuleOp"> {
                            "::mlir::func::FuncDialect"];
 }
 
+def InsertStackGuards : Pass<"tsllvm-insert-stack-guards", "::mlir::ModuleOp"> {
+  let summary = "Check the native stack limit on entry to reentrant functions";
+  let dependentDialects = ["::mlir::cf::ControlFlowDialect"];
+}
+
 #endif // TSLLVM_DIALECT_DYN_TRANSFORMS_PASSES_TD

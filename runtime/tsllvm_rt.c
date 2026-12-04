@@ -978,6 +978,7 @@ double js_pow(double base, double exponent) {
 #include "objects/tsllvm_classes.c"
 
 #ifndef TSLLVM_CONSOLE_COMPILER
+#include "core/tsllvm_stack_limit.c"
 static tsv array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
 static tsv object_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
 static tsv typed_array_to_locale_string(tsv, tsv, const tsv *, uint64_t, tsv);
@@ -1431,6 +1432,7 @@ int main(int argc, char **argv) {
     node_performance_start();
   native_argc = argc;
   native_argv = argv;
+  stack_measure();
   tsjs_main();
   if (RT_LINKED(TSLLVM_LINK_NATIVE_DISPATCH) && dynamic_dispatcher)
     dynamic_dispatcher(0);

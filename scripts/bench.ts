@@ -55,8 +55,11 @@ const projectionOffModes = ["nanbox+projection-off", "jsc+projection-off"] as co
 const scalarDecimalModes = ["nanbox+decimal-scalar", "jsc+decimal-scalar"] as const;
 const baselineModes = ["nanbox+baseline", "jsc+baseline"] as const;
 const comparisonModes = ["nanbox+comparison", "jsc+comparison"] as const;
+// Native stack checks off (#976), paired against the default build.
+const stackOffModes = ["nanbox+stack-off", "jsc+stack-off"] as const;
+const stackCheckWorkloads = new Set(["fib", "hot-closure", "class-layout", "octane-richards", "octane-deltablue"]);
 const baselinePipeline = opts["baseline-pipeline"] || undefined;
-type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof projectionOffModes | typeof scalarDecimalModes | typeof baselineModes | typeof comparisonModes)[number];
+type NativeMode = (typeof encodings | typeof hintModes | typeof wrongHintModes | typeof projectionOffModes | typeof scalarDecimalModes | typeof baselineModes | typeof comparisonModes | typeof stackOffModes)[number];
 type Mode = NativeMode | (typeof baseModes | typeof predictionOffModes | typeof collectionLinearOffModes | typeof byteSearchOffModes)[number] | "c";
 
 async function measure(command: string[], timeoutMs: number, hints = "off", options?: NodeJS.ProcessEnv) {
@@ -192,6 +195,8 @@ async function benchmark(file: string, index: number, typed?: string) {
     modes.push(...scalarDecimalModes);
     nativeModes.push(...scalarDecimalModes);
   }
+  const stackChecks = stackCheckWorkloads.has(basename(file, ".js"));
+  if (stackChecks) nativeModes.push(...stackOffModes);
   if (existsSync(cSource)) modes.push("c");
   if (baselinePipeline) {
     modes.push(...baselineModes, ...comparisonModes);
@@ -221,6 +226,7 @@ async function benchmark(file: string, index: number, typed?: string) {
     const cmd = [compiler, "build", input, "-o", exe, "-O2", "-C", `value-encoding=${encoding}`];
     if (mode.endsWith("+projection-off")) cmd.push("-C", "stable-own-data=off");
     if (mode.endsWith("+decimal-scalar")) cmd.push("-Xllvm", "-tsllvm-decimal-parser=scalar");
+    if (mode.endsWith("+stack-off")) cmd.push("-Xllvm", "-tsllvm-stack-guards=0");
     if (baselinePipeline && mode.endsWith("+baseline")) cmd.push("--pipeline", baselinePipeline);
     if (mode.endsWith("+baseline") || mode.endsWith("+comparison")) cmd.push("-C", "keep-builtins=all");
     const { ms: compileMs } = await measure(
@@ -303,6 +309,25 @@ async function benchmark(file: string, index: number, typed?: string) {
       gateComparisons.push({ input: forceMiss ? " (forced miss)" : "", encoding: erased, annotated: annotated!, wrong: wrong! });
     }
   }
+  // Stack checks on against off, in alternating rounds like the gate. Bound 0:
+  // the cost is invisible when the interval contains no slowdown.
+  const stackComparisons = [];
+  if (stackChecks) {
+    for (const [i, on] of encodings.entries()) {
+      const off = stackOffModes[i]!;
+      const digest = (mode: NativeMode) => builds.find((build) => build.mode === mode)!.sha256;
+      let comparison = identical(0);
+      if (digest(on) !== digest(off)) {
+        const paired = new Map<NativeMode, number[]>([[off, []], [on, []]]);
+        for (let round = 0; round < rounds; round++) {
+          for (const mode of roundOrder(round, [off, on])) paired.get(mode)!.push(await checkedSample(mode));
+        }
+        comparison = comparePaired(paired.get(off)!, paired.get(on)!, 0);
+      }
+      const bytes = (mode: NativeMode) => builds.find((build) => build.mode === mode)!.binaryBytes;
+      stackComparisons.push({ encoding: on, comparison, onBytes: bytes(on), offBytes: bytes(off) });
+    }
+  }
   const comparisonMemory = [];
   if (runtimeModes.length && platform() === "linux") {
     for (const mode of [...encodings, ...runtimeModes]) {
@@ -323,6 +348,7 @@ async function benchmark(file: string, index: number, typed?: string) {
     comparisonMemory,
     forcedMissTimings: forcedMissModes.map((mode) => ({ mode, ...stats(missSamples.get(mode)!) })),
     gateComparisons,
+    stackComparisons,
     mlirPasses: basename(file) === "mlir-passes.ts" ? await qualifyMlirPasses(source, expected) : [],
   };
 }
@@ -456,6 +482,15 @@ const markdown = [
       [...row.sizeFailures, ...row.timingFailures].length
         ? `**fail**: ${[...row.sizeFailures, ...row.timingFailures].join("; ")}` : "pass",
     ].join(" | ")} |`),
+  ] : []),
+  ...(results.some(({ stackComparisons }) => stackComparisons.length) ? [
+    "",
+    `Native stack checks (#976): the default build against \`-Xllvm -tsllvm-stack-guards=0\`, ${rounds} alternating rounds on this runner. Each cell is the median per-round ratio, on over off, with its bootstrap 95% interval. Report only.`,
+    "",
+    "| Workload | Encoding | Checks on vs off | On / off bytes |",
+    "| --- | --- | ---: | ---: |",
+    ...results.flatMap(({ name, stackComparisons }) => stackComparisons.map(({ encoding, comparison, onBytes, offBytes }) =>
+      `| ${name} | ${encoding} | ${formatComparison(comparison)} | ${onBytes} / ${offBytes} |`)),
   ] : []),
   ...results.filter(({ forcedMissTimings, typed }) => !forcedMissTimings.length && !typed).flatMap(({ name, timings, builds }) => {
     const hinted = timings.filter(({ mode }) => mode.endsWith("+hints"));

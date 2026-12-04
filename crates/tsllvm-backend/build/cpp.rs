@@ -29,6 +29,7 @@ pub fn compile(
             cpp.join("lib/Dialect/Dyn/DynOps.cpp"),
             cpp.join("lib/Dialect/Dyn/Transforms/EntrySlots.cpp"),
             cpp.join("lib/Dialect/Dyn/Transforms/SplitSuspensions.cpp"),
+            cpp.join("lib/Dialect/Dyn/Transforms/StackGuards.cpp"),
             cpp.join("lib/Conversion/DynToLLVM.cpp"),
             cpp.join("lib/Conversion/DynToLLVMValues.cpp"),
             cpp.join("lib/Conversion/DynToLLVMObjects.cpp"),
