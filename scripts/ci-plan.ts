@@ -102,6 +102,10 @@ export function planCI({
         selected.add("filecheck");
       } else if (path.startsWith("bench/") || path === "scripts/bench.ts" || path === "scripts/typed-bench.ts") {
         selected.add("bench");
+      } else if (/^scripts\/bench-gate(?:\.test)?\.ts$/.test(path)) {
+        // The gate statistics are unit-tested in the frontend job.
+        selected.add("frontend");
+        selected.add("bench");
       } else if (surveyPath.test(path)) {
         selected.add("frontend");
         selected.add("workflows");

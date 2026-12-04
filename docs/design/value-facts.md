@@ -298,11 +298,16 @@ Octane Richards and DeltaBlue. `mise run bench:typed-check` strips each copy
 with Node's `module.stripTypeScriptTypes` and requires the result to equal the
 pinned JavaScript after whitespace normalization, so the erased build compiles
 the same source as the JavaScript benchmark. For these copies and
-`annotated-arithmetic`, the job fails in either encoding in four cases. The
-annotated median may be at most the larger of 2% and the erased p95 spread
-slower. The lying-hint median, and the annotated median under forced misses,
-may be at most 6% slower. The annotated executable may be at most 1% larger.
-Every build must print Node's output. The bounds and the first measurements
+`annotated-arithmetic`, the erased, annotated and lying-hint builds run in
+30 alternating rounds on one runner (erased, annotated, lying; then reversed),
+and each timing check takes the median per-round ratio against erased with a
+bootstrap 95% interval (`scripts/bench-gate.ts`). The job fails in either
+encoding in four cases. The whole annotated interval lies more than 2% above
+erased. The whole lying-hint interval, or the annotated one under forced
+misses, lies more than 6% above. The annotated executable is more than 1%
+larger. A build prints other output than Node. A build byte-identical to
+erased is not timed. Timing failures fail the job on pull requests labelled
+`ci:bench` and are reported elsewhere, including on pushes to main. The bounds and the first measurements
 are in [research/measurements.md](../../research/measurements.md#typescript-gate-and-guard-miss-counter).
 
 The MLIR pass qualification benchmark uses one pipeline baseline with

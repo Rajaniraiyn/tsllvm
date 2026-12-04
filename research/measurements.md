@@ -393,6 +393,17 @@ The deliberately slowed check built every hinted program at `-O0`
 ([run](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47240832942/job/144734109863)).
 The gate failed on every workload, with annotated 10–90% slower than erased.
 
+**Paired gate ([#1010](https://github.com/Rajaniraiyn/tsllvm/issues/1010)).**
+The median-over-median gate above failed on runner noise: unrelated PRs at
++2.2% to +2.6% against the 2% bound, and main at `501b7ec7a` with
+annotated-arithmetic under forced misses at +9.3% (JSC) against 6%. Those two
+binaries had equal sizes but are not byte-identical: the annotated one runs a
+guard and misses. The gate now runs erased, annotated and lying-hint builds in
+30 alternating rounds on one runner and fails a timing row only when the
+bootstrap 95% interval on the median per-round ratio lies entirely beyond the
+bound. Byte-identical builds (compared by SHA-256) are not timed. The p95
+spread allowance is gone: the interval carries the noise.
+
 **Guard miss counter: dropped.** The prototype (`043270063` on branch
 `w/gate/962-miss-counter`, flag `-Xllvm -tsllvm-guard-miss-limit=N`) gave
 each Number guard (`dyn.number_pair` branch) a private i8 counter. The hit
