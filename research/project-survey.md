@@ -136,6 +136,20 @@ No native server or worker program compiled. Node figures on the same runner, wi
 - Size: 6.1 MB minimum stripped executable; 10.4 MB of ICU data in chalk.
 - Robustness: one compiler SIGSEGV (superstruct transpiled JS).
 
+## Console retest (#815)
+
+The seven projects in blocker row 1 were rerun with #1023, #1024 and #1029 merged into one branch (workflow runs [47313684342](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47313684342) and [47317368832](https://github.com/Rajaniraiyn/tsllvm/actions/runs/47317368832)). None stops at console formatting.
+
+| Project | Result | Next blocker |
+|---|---|---|
+| marked | matches Node | none |
+| acorn | matches Node | none |
+| qs | matches Node | none |
+| validator | matched Node in the first run (264 s compile); timed out at 300 s in the second | compile time near the 300 s limit |
+| lodash | compiles; stdout line 5 differs | `_.template` returns `""` (#1032) |
+| yaml | stops at compile time | the global `atob` (#739) |
+| long-yaml | stops at compile time | the global `atob` (#739) |
+
 ## Compared with the previous survey
 
 [05-survey §9](05-survey.md#9-large-real-projects) compiled 18 projects with a release build and a 10-minute limit; only semver and json5 passed as shipped. In this survey, semver, markdown-it, date-fns, chalk, minimatch, immer and pako match Node without shims. The first-ranked blocker then (missing web globals) is still present (`URL`, `atob`, `crypto`, `navigator`), and console formatting is still second. This survey's Babel (@babel/core 8) and TypeScript drivers stop at import attributes and `node:crypto` before front-end cost is visible; the earlier survey's `check` timeouts on @babel/parser and TypeScript were not retested.
