@@ -67,9 +67,9 @@ std::string emitLoweredMLIR(mlir::ModuleOp module,
 // Emit program functions first, the first at a cache line; then runtime
 // functions that call program code directly, each at a cache line, since
 // inlining may have moved program code into them; then the rest of the
-// runtime. Program code then keeps its cache-line offsets when runtime code it
-// does not call changes size. Cold functions of either kind still go to the
-// linker's separate unlikely text.
+// runtime, starting at a cache line. Program code then keeps its cache-line
+// offsets when runtime code it does not call changes size. Cold functions of
+// either kind still go to the linker's separate unlikely text.
 static void placeProgramText(llvm::Module &module) {
   auto &ctx = module.getContext();
   unsigned runtimeKind = ctx.getMDKindID(RuntimeTextMetadata);
@@ -96,6 +96,13 @@ static void placeProgramText(llvm::Module &module) {
   }
   for (llvm::Function *fn : runtime)
     functions.splice(functions.end(), functions, fn->getIterator());
+  // The runtime also starts on a line, so its functions keep their offsets
+  // when the program's size changes, as between erased and annotated builds.
+  for (llvm::Function *fn : runtime)
+    if (placed(*fn)) {
+      align(*fn);
+      break;
+    }
   for (llvm::Function &fn : module) {
     if (fn.getMetadata(runtimeKind))
       break;
