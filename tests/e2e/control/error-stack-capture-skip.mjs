@@ -5,7 +5,8 @@ function capture(skip) {
   return target.stack;
 }
 function make() {
-  return function wrapper(skip) { return capture(skip); };
+  // A strict tail call records no frame, so keep wrapper's call out of tail position.
+  return function wrapper(skip) { const stack = capture(skip); return stack; };
 }
 const first = make();
 const second = make();
