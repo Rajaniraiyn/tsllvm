@@ -28,28 +28,264 @@ static void put_indent(console_line *line, unsigned n) {
 
 STATIC_STR(inspect_stack_key, "stack")
 STATIC_STR(inspect_errors_key, "errors")
-STATIC_STR(inspect_frame_prefix, "\n    at")
 
-static bool inspect_stack_has_frames(tsstr *stack) {
-  return find_string_units(stack, inspect_frame_prefix(), 0) >= 0;
+typedef struct {
+  const uint16_t *units;
+  uint32_t len;
+} inspect_span;
+
+static inspect_span inspect_error_suffix(void) {
+  static const uint16_t units[] = {'E', 'r', 'r', 'o', 'r'};
+  return (inspect_span){units, 5};
 }
 
-static void put_inspect_error_text(console_line *line, tsstr *text,
-                                   unsigned indent) {
-  bool frames = inspect_stack_has_frames(text);
-  if (!frames)
+static bool inspect_span_eq(inspect_span a, inspect_span b) {
+  return a.len == b.len &&
+         (!a.len || !memcmp(a.units, b.units, a.len * sizeof *a.units));
+}
+
+static bool inspect_span_has(inspect_span text, inspect_span part) {
+  if (part.len > text.len)
+    return false;
+  for (uint32_t i = 0; i + part.len <= text.len; ++i)
+    if (inspect_span_eq((inspect_span){text.units + i, part.len}, part))
+      return true;
+  return false;
+}
+
+static int64_t inspect_span_find(inspect_span text, const char *needle,
+                                 uint32_t from) {
+  uint32_t n = (uint32_t)strlen(needle);
+  for (uint32_t i = from; i + n <= text.len; ++i) {
+    uint32_t j = 0;
+    while (j < n && text.units[i + j] == (uint8_t)needle[j])
+      ++j;
+    if (j == n)
+      return i;
+  }
+  return -1;
+}
+
+// Splits text at '\n' like String.prototype.split. The caller frees.
+static inspect_span *inspect_split_lines(inspect_span text, uint32_t *count) {
+  uint32_t n = 1;
+  for (uint32_t i = 0; i < text.len; ++i)
+    n += text.units[i] == '\n';
+  inspect_span *lines = xrealloc(NULL, n * sizeof *lines);
+  uint32_t start = 0, k = 0;
+  for (uint32_t i = 0; i <= text.len; ++i)
+    if (i == text.len || text.units[i] == '\n') {
+      lines[k++] = (inspect_span){text.units + start, i - start};
+      start = i + 1;
+    }
+  *count = n;
+  return lines;
+}
+
+// Node v26.13.1 lib/internal/util/inspect.js identicalSequenceRange.
+static uint32_t inspect_identical_sequence(const inspect_span *a, uint32_t an,
+                                           const inspect_span *b, uint32_t bn,
+                                           uint32_t *offset) {
+  for (uint32_t i = 0; i + 3 < an; ++i) {
+    uint32_t pos = 0;
+    while (pos < bn && !inspect_span_eq(b[pos], a[i]))
+      ++pos;
+    if (pos == bn)
+      continue;
+    uint32_t rest = bn - pos;
+    if (rest <= 3)
+      continue;
+    uint32_t len = 1, max = an - i < rest ? an - i : rest;
+    while (max > len && inspect_span_eq(a[i + len], b[pos + len]))
+      ++len;
+    if (len > 3) {
+      *offset = i;
+      return len;
+    }
+  }
+  return 0;
+}
+
+static bool inspect_error_class_unit(uint16_t c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+         (c >= '0' && c <= '9') || c == '_' || c == ' ' || c == '[' ||
+         c == ']' || c == '(' || c == ')' || c == '-';
+}
+
+// The name a stack of a null-prototype error starts with: Node matches
+// /^([A-Z][a-z_ A-Z0-9[\]()-]+)(?::|\n {4}at)/ or /^([a-z_A-Z0-9-]*Error)$/.
+static uint32_t inspect_null_error_name(inspect_span stack) {
+  if (stack.len && stack.units[0] >= 'A' && stack.units[0] <= 'Z') {
+    uint32_t end = 1;
+    while (end < stack.len && inspect_error_class_unit(stack.units[end]))
+      ++end;
+    if (end > 1 && end < stack.len &&
+        (stack.units[end] == ':' ||
+         inspect_span_find(stack, "\n    at", end) == (int64_t)end))
+      return end;
+  }
+  if (stack.len >= 5 &&
+      inspect_span_eq((inspect_span){stack.units + stack.len - 5, 5},
+                      inspect_error_suffix())) {
+    for (uint32_t i = 0; i + 5 < stack.len; ++i) {
+      uint16_t c = stack.units[i];
+      if (c == ' ' || c == '[' || c == ']' || c == '(' || c == ')' ||
+          !inspect_error_class_unit(c))
+        return 0;
+    }
+    return stack.len;
+  }
+  return 0;
+}
+
+// getPrefix(constructor, tag, fallback) without its trailing space.
+static void put_inspect_prefix(console_line *line, tsstr *constructor,
+                               tsstr *tag, inspect_span fallback) {
+  if (!constructor) {
     put_unit(line, '[');
-  uint32_t start = 0;
-  if (indent)
-    for (uint32_t i = 0; i < text->len; ++i)
-      if (text->units[i] == '\n') {
-        put_units(line, text->units + start, i - start);
-        put_indent(line, indent);
-        start = i + 1;
-      }
-  put_units(line, text->units + start, text->len - start);
-  if (!frames)
+    put_units(line, fallback.units, fallback.len);
+    put_cstr(line, ": null prototype]");
+    if (tag &&
+        !inspect_span_eq(fallback, (inspect_span){tag->units, tag->len})) {
+      put_cstr(line, " [");
+      put_str(line, tag);
+      put_unit(line, ']');
+    }
+    return;
+  }
+  put_str(line, constructor);
+  if (tag && !str_eq(tag, constructor)) {
+    put_cstr(line, " [");
+    put_str(line, tag);
     put_unit(line, ']');
+  }
+}
+
+// Node v26.13.1 formatError after the stack string is read: improveStack,
+// the bracket for a stack without frames, frames shared with the cause and
+// the indentation of a nested error.
+static void put_inspect_error_text(console_line *line, tsstr *text,
+                                   tsstr *constructor, tsstr *tag, tsv name,
+                                   tsv message, tsstr *cause_stack,
+                                   unsigned indent) {
+  CONSOLE_LINE(improved);
+  inspect_span stack = {text->units, text->len};
+  if (is_str(name)) {
+    inspect_span label = {as_str(name)->units, as_str(name)->len};
+    uint32_t len = label.len;
+    bool regular = !constructor ||
+                   (len >= 5 &&
+                    inspect_span_eq((inspect_span){label.units + len - 5, 5},
+                                    inspect_error_suffix()) &&
+                    stack.len >= len &&
+                    inspect_span_eq((inspect_span){stack.units, len}, label) &&
+                    (stack.len == len || stack.units[len] == ':' ||
+                     stack.units[len] == '\n'));
+    if (regular) {
+      inspect_span fallback = inspect_error_suffix();
+      if (!constructor) {
+        len = inspect_null_error_name(stack);
+        if (len)
+          fallback = (inspect_span){stack.units, len};
+      }
+      CONSOLE_LINE(prefix);
+      put_inspect_prefix(&prefix, constructor, tag, fallback);
+      inspect_span prefix_text = {prefix.units, (uint32_t)prefix.len};
+      if (!inspect_span_eq(label, prefix_text)) {
+        put_units(&improved, prefix.units, prefix.len);
+        if (inspect_span_has(prefix_text, label)) {
+          if (!len)
+            put_cstr(&improved, ": ");
+        } else {
+          put_cstr(&improved, " [");
+          put_units(&improved, label.units, label.len);
+          put_unit(&improved, ']');
+        }
+        put_units(&improved, stack.units + (len ? len : 0),
+                  stack.len - (len ? len : 0));
+        stack = (inspect_span){improved.units, (uint32_t)improved.len};
+      }
+      dispose_line(&prefix);
+    }
+  }
+
+  int64_t pos = -1;
+  if (truthy(message)) {
+    tsstr *search = is_str(message) ? as_str(message) : to_string(message);
+    if (!search) {
+      take_pending_exception();
+    } else {
+      int64_t at = -1;
+      for (uint32_t i = 0;
+           search->len <= stack.len && i + search->len <= stack.len; ++i)
+        if (inspect_span_eq((inspect_span){stack.units + i, search->len},
+                            (inspect_span){search->units, search->len})) {
+          at = i;
+          break;
+        }
+      if (at > 0)
+        pos = at + search->len;
+    }
+  }
+  int64_t frames_at =
+      inspect_span_find(stack, "\n    at", pos < 0 ? 0 : (uint32_t)pos);
+  CONSOLE_LINE(out);
+  if (frames_at < 0) {
+    put_unit(&out, '[');
+    put_units(&out, stack.units, stack.len);
+    put_unit(&out, ']');
+  } else {
+    put_units(&out, stack.units, (size_t)frames_at);
+    uint32_t count;
+    inspect_span *frames =
+        inspect_split_lines((inspect_span){stack.units + frames_at + 1,
+                                           stack.len - (uint32_t)frames_at - 1},
+                            &count);
+    uint32_t skip_at = 0, skipped = 0;
+    if (cause_stack) {
+      inspect_span cause = {cause_stack->units, cause_stack->len};
+      int64_t cause_at = inspect_span_find(cause, "\n    at", 0);
+      if (cause_at >= 0) {
+        uint32_t cause_count;
+        inspect_span *cause_frames = inspect_split_lines(
+            (inspect_span){cause.units + cause_at + 1,
+                           cause.len - (uint32_t)cause_at - 1},
+            &cause_count);
+        uint32_t offset = 0;
+        uint32_t len = inspect_identical_sequence(frames, count, cause_frames,
+                                                  cause_count, &offset);
+        if (len) {
+          skip_at = offset + 1;
+          skipped = len - 2;
+        }
+        free(cause_frames);
+      }
+    }
+    for (uint32_t i = 0; i < count; ++i) {
+      put_unit(&out, '\n');
+      if (skipped && i == skip_at) {
+        char note[80];
+        int n = snprintf(note, sizeof note,
+                         "    ... %u lines matching cause stack trace ...",
+                         skipped);
+        put_ascii(&out, note, (size_t)n);
+        i += skipped - 1;
+        continue;
+      }
+      put_units(&out, frames[i].units, frames[i].len);
+    }
+    free(frames);
+  }
+  uint32_t start = 0;
+  for (uint32_t i = 0; i < out.len; ++i)
+    if (indent && out.units[i] == '\n') {
+      put_units(line, out.units + start, i - start);
+      put_indent(line, indent);
+      start = i + 1;
+    }
+  put_units(line, out.units + start, out.len - start);
+  dispose_line(&out);
+  dispose_line(&improved);
 }
 
 static void put_identifier(console_line *line, tsstr *key, bool visible) {
@@ -574,6 +810,50 @@ static tsv inspect_error_text(tsv value, tsinspect_options *options,
   return str_builder_finish(&text, ok);
 }
 
+static tsv inspect_error_field(tsv value, tsstr *key) {
+  tsv field = get_property(value, key);
+  if (field == TSV_EXCEPTION) {
+    take_pending_exception();
+    return TSV_UNDEFINED;
+  }
+  return field;
+}
+
+static tsstr *inspect_error_constructor(tsv value) {
+  tsstr *label = constructor_label(value);
+  return label ? label : ascii("Object");
+}
+
+static void put_inspect_error(console_line *line, tsv value, tsv text,
+                              tsstr *constructor, tsstr *tag,
+                              tsinspect_options *options,
+                              tsinspect_frame *frame, unsigned indent) {
+  // Node reads message and name, then the cause while splitting frames.
+  tsv rooted[] = {value, text, TSV_UNDEFINED, TSV_UNDEFINED, TSV_UNDEFINED};
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsheap_roots roots;
+  tsllvm_rt_heap_push_roots(&roots, rooted, 5, HEAP_ROOT_BOXED);
+#endif
+  rooted[2] = inspect_error_field(value, key_message());
+  rooted[3] = inspect_error_field(value, key_name());
+  if (rooted[3] == TSV_UNDEFINED || rooted[3] == TSV_NULL)
+    rooted[3] = from_str(ascii("Error"));
+  tsv cause = inspect_error_field(rooted[0], key_cause());
+  if (is_object(cause) && is_error(cause)) {
+    tsv cause_text = inspect_error_text(cause, options, frame);
+    if (cause_text == TSV_EXCEPTION)
+      take_pending_exception();
+    else
+      rooted[4] = cause_text;
+  }
+  put_inspect_error_text(line, as_str(rooted[1]), constructor, tag, rooted[3],
+                         rooted[2],
+                         is_str(rooted[4]) ? as_str(rooted[4]) : NULL, indent);
+#ifndef TSLLVM_CONSOLE_COMPILER
+  tsllvm_rt_heap_pop_roots(&roots);
+#endif
+}
+
 static void put_buffer_contents(console_line *line, tsbuffer *buffer) {
   if (buffer->detached) {
     put_cstr(line, "(detached)");
@@ -742,6 +1022,7 @@ static unsigned inspect_object(console_line *line, tsv value,
   unsigned indent = depth * 2;
   size_t start = line->len;
   tsstr *stack_text = NULL;
+  tsstr *error_constructor = NULL, *error_tag = NULL;
   if (brand) {
     if (null_proto)
       put_unit(line, '[');
@@ -782,7 +1063,10 @@ static unsigned inspect_object(console_line *line, tsv value,
     if (text == TSV_EXCEPTION)
       return depth;
     stack_text = as_str(text);
-    put_inspect_error_text(line, stack_text, indent);
+    error_constructor = null_proto ? NULL : inspect_error_constructor(value);
+    error_tag = inspect_to_string_tag(value, options->show_hidden);
+    put_inspect_error(line, value, text, error_constructor, error_tag, options,
+                      &frame, indent);
   } else if (class) {
     put_class_label(line, value);
   } else if (typed || data_view || buffer) {
@@ -856,6 +1140,26 @@ static unsigned inspect_object(console_line *line, tsv value,
   }
   if (pending_exception != TSV_HOLE)
     return depth;
+  if (error_stack && depth > options->depth_limit) {
+    // Node returns the formatted stack when no keys remain, and otherwise
+    // the bracketed constructor name in place of the stack.
+    uint32_t count;
+    tsinspect_entry *entries =
+        inspect_entries(obj, options->show_hidden, &count);
+    if (!options->show_hidden)
+      count = inspect_error_entries(value, stack_text, entries, count);
+    free(entries);
+    if (!count || pending_exception != TSV_HOLE)
+      return depth;
+    line->len = start;
+    if (error_constructor)
+      put_unit(line, '[');
+    put_inspect_prefix(line, error_constructor, error_tag,
+                       inspect_error_suffix());
+    if (error_constructor)
+      put_unit(line, ']');
+    return depth - 1;
+  }
   if (depth > options->depth_limit &&
       (!table || table->count || obj->properties.count)) {
     if (class || regexp)
@@ -1054,6 +1358,7 @@ static void put_inspect_object(console_line *line, tsv value, unsigned depth,
                                .compact = compact,
                                .break_length = break_length,
                                .show_hidden = show_hidden,
-                               .show_proxy = show_hidden};
+                               .show_proxy = show_hidden,
+                               .error_stacks = true};
   inspect_object(line, value, &options, NULL, 0);
 }

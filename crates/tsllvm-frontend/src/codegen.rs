@@ -138,21 +138,31 @@ pub(crate) fn emit_module<'a, 's>(
     options: EmitOptions<'s>,
 ) -> Result<String> {
     let legacy = annex_b::prepare(program, scoping);
-    let locations = Locations::new(options.path, program.source_text);
-    let mut module = closures::analyze(
-        program,
-        scoping,
-        None,
-        legacy.as_ref(),
-        locations,
-        stack_sites::may_observe(program),
-    )?;
-    module.hints = options.hints;
-    module.entry_path = options.entry_path;
-    module.test262_host = options.test262_host;
-    module.test262_script_globals = options.test262_host && module.uses_test262_eval(program);
-    module.throw_display_path = options.commonjs_path.map(|path| path.display().to_string());
-    module.emit(program)
+    let observes_stack = stack_sites::may_observe(program);
+    let mut hints = options.hints;
+    // A program that may print a built-in Error is emitted again with stack
+    // sites, so programs that never print one keep the cheaper lowering.
+    for tracks_stack_sites in [observes_stack, true] {
+        let locations = Locations::new(options.path, program.source_text);
+        let mut module = closures::analyze(
+            program,
+            scoping,
+            None,
+            legacy.as_ref(),
+            locations,
+            tracks_stack_sites,
+        )?;
+        module.hints = hints;
+        module.entry_path = options.entry_path;
+        module.test262_host = options.test262_host;
+        module.test262_script_globals = options.test262_host && module.uses_test262_eval(program);
+        module.throw_display_path = options.commonjs_path.map(|path| path.display().to_string());
+        if let Some(out) = module.emit(program)? {
+            return Ok(out);
+        }
+        hints = std::mem::take(&mut module.hints);
+    }
+    unreachable!("a program emitted with stack sites needs no second emission")
 }
 
 struct Module<'a, 's> {

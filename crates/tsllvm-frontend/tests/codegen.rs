@@ -223,20 +223,25 @@ fn closures_emit_binding_references_and_ordinary_argument_contracts() {
     assert!(m.contains("%arg0: !dyn.value {dyn.ordinary}"), "{m}");
 }
 
+fn tracks_stack_sites(source: &str) -> bool {
+    compile(source)
+        .unwrap_or_else(|errors| panic!("{source}: {errors:?}"))
+        .contains("dyn.stack.site")
+}
+
 #[test]
-fn builtin_error_console_diagnostic_follows_value_flow() {
-    let err = compile(
+fn printing_a_builtin_error_emits_stack_sites_along_value_flow() {
+    assert!(tracks_stack_sites(
         "function pass(a) { try { return a; } finally {} }
          function print(a) { console.log(a); }
          try { missing; } catch (e) { print(pass(e)); }",
-    )
-    .unwrap_err();
-    assert!(
-        err[0].contains("printing a possible built-in Error object"),
-        "{err:?}"
-    );
-    assert!(compile("try { throw 1; } catch (e) { console.log(e); }").is_ok());
-    assert!(compile("try { missing; } catch (e) { console.log(typeof e); }").is_ok());
+    ));
+    assert!(!tracks_stack_sites(
+        "try { throw 1; } catch (e) { console.log(e); }"
+    ));
+    assert!(!tracks_stack_sites(
+        "try { missing; } catch (e) { console.log(typeof e); }"
+    ));
 }
 
 #[test]
@@ -247,7 +252,7 @@ fn error_flow_distinguishes_private_fields_and_straight_line_stores() {
         "const a = {get x() { return new Error(); }};
          const b = {x: () => 1}; console.log(b.x());",
     ] {
-        assert!(compile(source).is_ok(), "{source}");
+        assert!(!tracks_stack_sites(source), "{source}");
     }
 
     for source in [
@@ -258,11 +263,7 @@ fn error_flow_distinguishes_private_fields_and_straight_line_stores() {
         "let x = 1; function set() { x = new Error(); } set(); console.log(x);",
         "const a = {x: 1, set() { this.x = new Error(); }}; a.set(); console.log(a.x);",
     ] {
-        let error = compile(source).unwrap_err();
-        assert!(
-            error[0].contains("printing a possible built-in Error object"),
-            "{error:?}"
-        );
+        assert!(tracks_stack_sites(source), "{source}");
     }
 }
 
@@ -328,23 +329,13 @@ fn implicit_returns_end_the_block_before_exception_exits() {
 }
 
 #[test]
-fn object_model_diagnostics_cover_unsupported_observations() {
-    for (source, construct) in [
-        (
-            "console.log(new TypeError('message'));",
-            "Node.js stack formatting",
-        ),
-        (
-            "const e = TypeError(); const outer = { inner: { e } }; console.log(outer);",
-            "Node.js stack formatting",
-        ),
-        (
-            "const obj = { make: () => new Error() }; console.log(obj.make());",
-            "Node.js stack formatting",
-        ),
+fn printed_errors_inside_objects_emit_stack_sites() {
+    for source in [
+        "console.log(new TypeError('message'));",
+        "const e = TypeError(); const outer = { inner: { e } }; console.log(outer);",
+        "const obj = { make: () => new Error() }; console.log(obj.make());",
     ] {
-        let errors = compile(source).unwrap_err();
-        assert!(errors[0].contains(construct), "{errors:?}");
+        assert!(tracks_stack_sites(source), "{source}");
     }
 }
 

@@ -306,7 +306,10 @@ impl ErrorFlow {
             })
     }
 
-    pub(super) fn validate(mut self) -> std::result::Result<(), (usize, CompileError)> {
+    /// Checks the closed-world flow facts. `Ok(true)` means a console or
+    /// inspect call may format a built-in Error, so the program needs
+    /// logical stack sites for the stack text that Node prints.
+    pub(super) fn validate(mut self) -> std::result::Result<bool, (usize, CompileError)> {
         let profile = std::env::var_os("TSLLVM_PROFILE_FRONTEND").is_some();
         let report = |flow: &Self, reached_facts: usize, complete: bool| {
             let edges: usize = flow.edges.values().map(Vec::len).sum();
@@ -322,7 +325,7 @@ impl ErrorFlow {
             if profile {
                 report(&self, reached_facts, true);
             }
-            return Ok(());
+            return Ok(false);
         }
         // New indirect targets add edges as their function objects reach a call.
         // Each (value, fact) is processed once; all existing facts cross new edges.
@@ -507,26 +510,20 @@ impl ErrorFlow {
                 );
             }
         }
-        for (value, module, span) in self.prints {
-            if self.facts.get(&value).is_some_and(|facts| {
+        let prints_errors = self.prints.iter().any(|(value, _, _)| {
+            self.facts.get(value).is_some_and(|facts| {
                 facts.contains(&Fact::Error) || facts.contains(&Fact::NestedError)
-            }) {
-                return flow_error(
-                    module,
-                    span,
-                    "printing a possible built-in Error object (Node.js stack formatting)",
-                );
-            }
-        }
-        Ok(())
+            })
+        });
+        Ok(prints_errors)
     }
 }
 
-fn flow_error(
+fn flow_error<T>(
     module: usize,
     span: Span,
     construct: &str,
-) -> std::result::Result<(), (usize, CompileError)> {
+) -> std::result::Result<T, (usize, CompileError)> {
     unsupported(span, construct).map_err(|e| (module, e))
 }
 

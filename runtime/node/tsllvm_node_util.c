@@ -43,8 +43,8 @@ static unsigned node_inspect_number(tsv input, unsigned fallback) {
 
 static bool node_inspection_options(tsv value, tsv legacy_depth,
                                     tsinspect_options *options, bool *custom) {
-  *options =
-      (tsinspect_options){.depth_limit = 2, .compact = 3, .break_length = 80};
+  *options = (tsinspect_options){
+      .depth_limit = 2, .compact = 3, .break_length = 80, .error_stacks = true};
   *custom = true;
   if (value == TSV_TRUE || value == TSV_FALSE) {
     options->show_hidden = value == TSV_TRUE;
@@ -99,7 +99,8 @@ NODE_UTIL_NATIVE(inspect) {
   }
   CONSOLE_LINE(line);
   if (is_proxy(value) || is_plain_object(value) ||
-      (is_function(value) && as_function(value)->class)) {
+      (is_function(value) && as_function(value)->class) ||
+      (RT_LINKED(TSLLVM_LINK_STACKS) && is_error(value))) {
     inspect_object(&line, value, &options, NULL, 0);
   } else if (is_function(value)) {
     put_inspect_function(&line, as_function(value), options.show_hidden);
