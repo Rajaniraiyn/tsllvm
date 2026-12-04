@@ -32,15 +32,16 @@ impl Module<'_, '_> {
         }
     }
 
-    pub(super) fn emit(&self, program: &Program<'_>) -> Result<String> {
+    /// Emits the program, or `None` when it may print a built-in Error but was
+    /// emitted without the logical stack sites that Error's stack text needs.
+    pub(super) fn emit(&self, program: &Program<'_>) -> Result<Option<String>> {
         let observes_realm = self.test262_host || observes_realm(program, self.scoping, |_| false);
         let mut out = String::new();
         let mut flow = ErrorFlow::new(self.arities().collect());
         if !self.test262_host
             && let Some(out) = self.emit_private_async_entry(program, &mut flow)?
         {
-            flow.validate().map_err(|(_, error)| error)?;
-            return Ok(out);
+            return self.validated(flow, out);
         }
         self.emit_globals(&mut out, &mut flow);
         for idx in 0..self.fns.len() {
@@ -55,8 +56,12 @@ impl Module<'_, '_> {
         }
         out.push_str(&flow.dynamic_functions);
         flow.regexps.emit(&mut out);
-        flow.validate().map_err(|(_, error)| error)?;
-        Ok(out)
+        self.validated(flow, out)
+    }
+
+    fn validated(&self, flow: ErrorFlow, out: String) -> Result<Option<String>> {
+        let prints_errors = flow.validate().map_err(|(_, error)| error)?;
+        Ok((self.tracks_stack_sites || !prints_errors).then_some(out))
     }
 
     pub(super) fn emit_fn(

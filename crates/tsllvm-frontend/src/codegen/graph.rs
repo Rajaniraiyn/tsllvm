@@ -29,12 +29,42 @@ pub(crate) fn emit_graph(graph: &Graph<'_>, test262_host: bool) -> Errors<String
         return emit_module(program, scoping, options)
             .map_err(|e| graph.error(0, e.span, &e.message));
     }
-    let mut out = String::new();
-    let (emitter, order) = emit_modules(graph, &mut out, test262_host)?;
-    emitter
-        .finish(&mut out, graph, &order)
-        .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;
-    Ok(out)
+    emit_with_stack_sites(
+        graph,
+        |emitter, out, order| emitter.finish(out, graph, order),
+        test262_host,
+    )
+}
+
+/// Emits the graph, then emits it again with logical stack sites when it may
+/// print a built-in Error: the printed stack text needs them, and programs
+/// that never print one keep the cheaper lowering.
+fn emit_with_stack_sites(
+    graph: &Graph<'_>,
+    mut finish: impl FnMut(
+        GraphEmitter,
+        &mut String,
+        &[ModuleId],
+    ) -> std::result::Result<bool, (ModuleId, CompileError)>,
+    test262_host: bool,
+) -> Errors<String> {
+    let observes_stack = graph_observes_stack(graph);
+    for tracks_stack_sites in [observes_stack, true] {
+        let mut out = String::new();
+        let (emitter, order) = emit_modules(graph, &mut out, test262_host, tracks_stack_sites)?;
+        let prints_errors = finish(emitter, &mut out, &order)
+            .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;
+        if tracks_stack_sites || !prints_errors {
+            return Ok(out);
+        }
+    }
+    unreachable!("a graph emitted with stack sites needs no second emission")
+}
+
+fn graph_observes_stack(graph: &Graph<'_>) -> bool {
+    (0..graph.module_count())
+        .filter(|&id| !graph.builtin(id))
+        .any(|id| stack_sites::may_observe(graph.syntax(id).0))
 }
 
 /// MLIR and the matching C header for a library entry's exports.
@@ -42,20 +72,27 @@ pub(crate) fn emit_library(graph: &Graph<'_>) -> Errors<(String, String)> {
     let exports = graph.c_exports()?;
     let exports = c_exports::CExports::collect(graph.syntax(0).0, exports.into_iter())
         .map_err(|e| graph.error(0, e.span, &e.message))?;
-    let mut mlir = String::new();
     let mut header = String::new();
-    let (emitter, order) = emit_modules(graph, &mut mlir, false)?;
-    if emitter.drives_dispatcher(graph) {
-        return Err(graph.error(
-            0,
-            Span::default(),
-            "C libraries do not support code that requires the Node dispatcher",
-        ));
-    }
-    exports.emit(&mut mlir, &mut header);
-    emitter
-        .finish(&mut mlir, graph, &order)
-        .map_err(|(id, e)| graph.error(id, e.span, &e.message))?;
+    let mlir = emit_with_stack_sites(
+        graph,
+        |emitter, mlir, order| {
+            if emitter.drives_dispatcher(graph) {
+                return Err((
+                    0,
+                    CompileError {
+                        span: Span::default(),
+                        message:
+                            "C libraries do not support code that requires the Node dispatcher"
+                                .into(),
+                    },
+                ));
+            }
+            header.clear();
+            exports.emit(mlir, &mut header);
+            emitter.finish(mlir, graph, order)
+        },
+        false,
+    )?;
     Ok((mlir, header))
 }
 
@@ -73,6 +110,7 @@ fn emit_modules(
     graph: &Graph<'_>,
     out: &mut String,
     test262_host: bool,
+    tracks_stack_sites: bool,
 ) -> Errors<(GraphEmitter, Vec<ModuleId>)> {
     let order: Vec<_> = (0..graph.module_count())
         .filter(|&id| !graph.builtin(id))
@@ -81,9 +119,6 @@ fn emit_modules(
         .iter()
         .map(|&id| graph.link(id))
         .collect::<Errors<Vec<_>>>()?;
-    let tracks_stack_sites = order
-        .iter()
-        .any(|&id| stack_sites::may_observe(graph.syntax(id).0));
     let mut emitter = GraphEmitter::new(test262_host, tracks_stack_sites);
     for linked in &linked {
         let id = linked.id;
@@ -169,7 +204,7 @@ impl GraphEmitter {
         out: &mut String,
         graph: &Graph,
         order: &[ModuleId],
-    ) -> std::result::Result<(), (ModuleId, CompileError)> {
+    ) -> std::result::Result<bool, (ModuleId, CompileError)> {
         let async_modules = graph.uses_module_evaluation_table();
         self.drives_dispatcher = self.drives_dispatcher(graph);
         commonjs::emit_module_prototype(out, graph, order, &mut self.flow);
@@ -186,7 +221,7 @@ impl GraphEmitter {
         if self.test262_host {
             test262::emit_host_start(&mut entry, &self.flow);
         }
-        self.flow.validate()?;
+        let prints_errors = self.flow.validate()?;
         for &id in order {
             let _ = writeln!(entry, "    func.call @mod{id}.init() : () -> ()");
         }
@@ -214,7 +249,7 @@ impl GraphEmitter {
                 }
                 FunctionBuilder::end(&mut entry, None);
                 Location::Named("module entry").template(out, &entry);
-                return Ok(());
+                return Ok(prints_errors);
             }
         }
         let body = if graph.is_script(0) { "eval" } else { "load" };
@@ -245,6 +280,6 @@ impl GraphEmitter {
         entry.push('\n');
         FunctionBuilder::end(&mut entry, None);
         Location::Named("module entry").template(out, &entry);
-        Ok(())
+        Ok(prints_errors)
     }
 }

@@ -35,6 +35,12 @@ static tsv read_fatal_property(tsv value, tsstr *key) {
   return result;
 }
 
+STATIC_STR(inspect_frame_prefix, "\n    at")
+
+static bool inspect_stack_has_frames(tsstr *stack) {
+  return find_string_units(stack, inspect_frame_prefix(), 0) >= 0;
+}
+
 static void put_fatal_object(console_line *line, tsv value) {
   tsinspect_options options = {
       .depth_limit = 5, .compact = 3, .break_length = 80, .error_stacks = true};

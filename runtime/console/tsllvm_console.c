@@ -206,7 +206,8 @@ static void put_bigint(console_line *line, tsv value) {
 static void put_inspect(console_line *line, tsv v) {
   if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
       (is_proxy(v) || is_plain_object(v) ||
-       (is_function(v) && as_function(v)->class)))
+       (is_function(v) && as_function(v)->class) ||
+       (RT_LINKED(TSLLVM_LINK_STACKS) && is_error(v))))
     put_inspect_object(line, v, 2, 3, 80, false);
   else if (is_error(v))
     fatal("printing Error objects requires Node.js stack formatting");
@@ -327,7 +328,9 @@ static void format_args(console_line *line, const tsv *args, size_t count,
           if (is_bigint(arg) && (c == 's' || c == 'd' || c == 'i')) {
             put_bigint(line, arg);
           } else if (c == 's') {
-            if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_plain_object(arg))
+            if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
+                (is_plain_object(arg) ||
+                 (RT_LINKED(TSLLVM_LINK_STACKS) && is_error(arg))))
               put_inspect_object(line, arg, 0, 3, 80, false);
             else if (is_num(arg))
               put_number(line, to_d(arg));
@@ -372,7 +375,8 @@ static void format_args(console_line *line, const tsv *args, size_t count,
           } else if (c == 'o' || c == 'O') {
             if (RT_LINKED(TSLLVM_LINK_OBJECTS) &&
                 (is_proxy(arg) || is_plain_object(arg) ||
-                 (is_function(arg) && as_function(arg)->class)))
+                 (is_function(arg) && as_function(arg)->class) ||
+                 (RT_LINKED(TSLLVM_LINK_STACKS) && is_error(arg))))
               put_inspect_object(line, arg, c == 'o' ? 4 : 2, 3, 80, c == 'o');
             else if (RT_LINKED(TSLLVM_LINK_OBJECTS) && is_function(arg))
               put_inspect_function(line, as_function(arg), c == 'o');
