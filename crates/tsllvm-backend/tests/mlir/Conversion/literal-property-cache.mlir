@@ -8,7 +8,8 @@
 // CACHE: llvm.call @tsllvm_rt_string_lit(%[[STRING]],
 // CACHE: %[[USE:.*]] = llvm.mlir.addressof @[[READ]]
 // CACHE: %[[KEY:.*]] = llvm.mlir.addressof @[[ATOM]]
-// CACHE: llvm.call @tsllvm_rt_object_get_literal({{.*}}, %[[USE]], %[[KEY]])
+// CACHE: %[[NOHINT:.*]] = llvm.mlir.constant(-1 : i64) : i64
+// CACHE: llvm.call @tsllvm_rt_object_get_literal({{.*}}, %[[USE]], %[[KEY]], %[[NOHINT]])
 // CACHE: %[[DEF:.*]] = llvm.mlir.addressof @tsjs.cache.
 // CACHE: llvm.call @tsllvm_rt_object_set_literal({{.*}}, %[[DEF]])
 // GENERIC-LABEL: llvm.func @read_write(
