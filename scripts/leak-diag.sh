@@ -36,7 +36,7 @@ probe() { # probe <dir> <source> <arg-1x> <arg-10x>
   echo "::endgroup::"
 }
 
-for f in string-call-ceiling.js string-call-ceiling.mjs callback-call-ceiling.js callback-call-ceiling.cjs synchronous-memory-ceiling.js; do
+for f in required-library-ceiling/main.cjs string-call-ceiling.js string-call-ceiling.mjs callback-call-ceiling.js callback-call-ceiling.cjs synchronous-memory-ceiling.js; do
   probe "$root/tests/e2e/heap" "$f" 1x 10x
 done
 

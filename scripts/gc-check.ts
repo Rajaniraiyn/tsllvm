@@ -17,7 +17,7 @@ const generators = join(ROOT, "tests/e2e/heap/generator-resume-roots.js");
 const collections = join(ROOT, "tests/e2e/heap/collection-storage.js");
 // Loops whose garbage comes from method calls, string building and callbacks
 // that capture a per-iteration binding (#716).
-const libraryLoops = ["string-call-ceiling.js", "string-call-ceiling.mjs", "callback-call-ceiling.js", "callback-call-ceiling.cjs"]
+const libraryLoops = ["string-call-ceiling.js", "string-call-ceiling.mjs", "callback-call-ceiling.js", "callback-call-ceiling.cjs", "required-library-ceiling/main.cjs"]
   .map(name => join(ROOT, "tests/e2e/heap", name));
 const env = {
   ...process.env,
