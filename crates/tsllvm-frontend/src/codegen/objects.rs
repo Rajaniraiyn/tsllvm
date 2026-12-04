@@ -375,15 +375,6 @@ impl FnGen<'_, '_, '_> {
         for (value, arg) in values.iter().zip(args) {
             self.flow.print(self.value_flow(value), arg.span());
         }
-        let format = values
-            .first()
-            .and_then(|value| self.constant_strings.get(value));
-        for index in
-            super::console_format::hidden_argument_indices(format.map(Vec::as_slice), values.len())
-        {
-            self.flow
-                .hidden_format(self.value_flow(&values[index]), args[index].span());
-        }
     }
 
     pub(super) fn callee_label(&self, expression: &Expression<'_>) -> String {
