@@ -10,6 +10,10 @@ on:
       baseline-pipeline:
         description: Optional comparison MLIR pipeline
         type: string
+      repeat:
+        description: Run 20 independent bench jobs on fresh runners (typed gate false-positive check)
+        type: boolean
+        default: false
   schedule:
     - cron: '31 3 * * 1'
 
@@ -24,6 +28,10 @@ jobs:
     needs: compiler
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        run: ${{ inputs.repeat && fromJSON('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]') || fromJSON('[1]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/use-compiler
@@ -35,11 +43,14 @@ jobs:
           BENCH_FILTER: ${{ inputs.filter || '*.js' }}
           BENCH_BASELINE_PIPELINE: ${{ inputs.baseline-pipeline }}
         run: |
-          mise run --skip-deps bench -- --filter "$BENCH_FILTER" --baseline-pipeline "$BENCH_BASELINE_PIPELINE"
-          cat out/bench.md >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          mise run --skip-deps bench -- --filter "$BENCH_FILTER" --baseline-pipeline "$BENCH_BASELINE_PIPELINE" || status=$?
+          if [[ -f out/bench.md ]]; then cat out/bench.md >> "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
         with:
-          name: value-encoding-benchmarks
+          name: value-encoding-benchmarks${{ inputs.repeat && format('-{0}', matrix.run) || '' }}
           path: |
             out/bench.md
             out/bench.json
