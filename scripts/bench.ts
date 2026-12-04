@@ -167,6 +167,7 @@ async function benchmark(file: string, index: number, typed?: string) {
   const forcedMissModes: NativeMode[] = [];
   if (annotationHints) {
     forcedMissModes.push(...encodings, ...hintModes, ...wrongHintModes);
+    if (guardMissLimit) forcedMissModes.push(...countedModes, ...countedWrongModes);
     const miss = await measure([process.execPath, nodeSource, "--force-miss"], 30_000);
     if (!miss.stdout.equals(expected))
       throw new Error(`${file}: guard-hit and guard-miss workloads produced different Node checksums`);
@@ -431,15 +432,17 @@ const markdown = [
     "",
     "| Workload | Encoding | Guard sites | Annotated (ms) | Annotated + counter (ms) | Wrong hints (ms) | Wrong hints + counter (ms) | Erased p95 spread |",
     "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-    ...results.filter(({ typed }) => typed).flatMap(({ name, timings, builds }) => encodings.map((encoding, i) => {
-      const median = (mode: NativeMode) => timings.find((sample) => sample.mode === mode)!.medianMs;
-      const erased = timings.find((sample) => sample.mode === encoding)!;
+    ...results.filter(({ typed }) => typed).flatMap(({ name, timings, forcedMissTimings, builds }) =>
+      [{ input: "", samples: timings }, ...forcedMissTimings.length ? [{ input: " (forced miss)", samples: forcedMissTimings }] : []]
+        .flatMap(({ input, samples }) => encodings.map((encoding, i) => {
+      const median = (mode: NativeMode) => samples.find((sample) => sample.mode === mode)!.medianMs;
+      const erased = samples.find((sample) => sample.mode === encoding)!;
       const versus = (mode: NativeMode, base: NativeMode) => `${fmt(median(mode))} (${pct(median(mode) / median(base) - 1)})`;
       const sites = builds.find((build) => build.mode === countedModes[i])!.guardSites;
-      return `| ${[name, encoding, sites, fmt(median(hintModes[i]!)), versus(countedModes[i]!, hintModes[i]!),
+      return `| ${[name + input, encoding, sites, fmt(median(hintModes[i]!)), versus(countedModes[i]!, hintModes[i]!),
         fmt(median(wrongHintModes[i]!)), versus(countedWrongModes[i]!, wrongHintModes[i]!),
         pct((erased.p95Ms - erased.medianMs) / erased.medianMs)].join(" | ")} |`;
-    })),
+    }))),
   ] : []),
   ...results.filter(({ forcedMissTimings, typed }) => !forcedMissTimings.length && !typed).flatMap(({ name, timings, builds }) => {
     const hinted = timings.filter(({ mode }) => mode.endsWith("+hints"));
