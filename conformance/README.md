@@ -3,7 +3,7 @@
 ## Test262
 
 `test262-parse.txt` records known parse failures. `test262-exec.txt` records
-passing execution variants. See [Building](../docs/building.md#ci) for the
+passing execution variants. See [Building](../docs/building.md#ci-selection) for the
 Test262 tasks and CI coverage.
 
 ## Real-world corpus

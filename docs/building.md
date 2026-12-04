@@ -243,11 +243,13 @@ architecture or libc combinations still use a matching target archive.
 
 ## Tasks
 
-CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
+CI runs the same `mise` tasks. `mise run ci` covers the core of CI; the
+sanitizer, size, descriptor, RSS, benchmark and BigInt-fuzz checks below run as separate
+tasks and are selected by changed paths (see [CI selection](#ci-selection)).
 
 | | |
 |---|---|
-| `mise run ci` | everything CI runs |
+| `mise run ci` | lint, tests, Test262, difftest, async schedules, fuzz and corpus |
 | `mise run build` | build the compiler (`target/ci/tsllvm`) |
 | `mise run test` | unit tests, the MLIR FileCheck suite, codegen tests |
 | `mise run test262` | test262 parse-phase conformance of the front end |
@@ -256,8 +258,16 @@ CI runs the same `mise` tasks, so `mise run ci` locally means a green CI run.
 | `mise run difftest:all` | run the differential suite for NaN-box and JSC at both optimization levels |
 | `mise run difftest:async` | compare seeded Promise, tick, microtask, and timer schedules against Node |
 | `mise run test:gc` | compare a bounded heap workload against Node and report heap statistics, wall time, and executable bytes on Linux |
+| `mise run test:native` | workspace tests plus the native I/O cancellation check (`test:host-io`) |
+| `mise run difftest:bitcode` | compare the whole-runtime bitcode link path against Node on a fixed fixture set |
+| `mise run difftest:asan` | run `tests/e2e` under AddressSanitizer and LeakSanitizer (Linux) |
+| `mise run test:fd` / `mise run test:gc-rss` | Linux descriptor counts at idle and exit; peak RSS at 1x and 10x workload lengths |
+| `mise run size:check` | check executable sizes after the benchmark smoke and corpus tasks |
+| `mise run fuzz:bigint` | compare generated BigInt operations against Node |
+| `mise run baseline:check -- <base> <file>` | fail if a pass-list baseline lost entries relative to `<base>` |
 | `mise run fuzz` | compare generated programs against Node and reduce divergences to replayable JS fixtures |
 | `mise run bench` | verify `bench/*.js` against Node and write timing and size reports to `out/bench.md` and `out/bench.json` |
+| `mise run bench:lto` / `mise run bench:heap-census` / `mise run bench:io` | compare LLVM link pipelines; heap census overhead; native io_uring against worker-pool unlink |
 | `mise run corpus` | compare real-world programs against Node and report the first unsupported construct per program |
 | `mise run profile:frontend` | measure front-end wall time and peak RSS on pinned Babel parser and TypeScript CLI sources on Linux |
 | `mise run lint` / `mise run fmt` | rustfmt, clang-format, clippy |
