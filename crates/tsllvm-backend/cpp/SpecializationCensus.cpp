@@ -93,7 +93,8 @@ struct SpecializationCensus::State {
     std::map<std::string, unsigned> reasons;
   };
   std::vector<Site> sites;
-  llvm::StringSet<> inlined; // callees inlined at least once
+  llvm::StringSet<> inlined;    // callees inlined at least once
+  llvm::StringSet<> entryNames; // runtime entry points the program calls
   // Last missed-inline reason per (caller, callee) and per callee.
   std::map<std::pair<std::string, std::string>, std::string> pairReason;
   std::map<std::string, std::string> calleeReason;
@@ -183,6 +184,8 @@ void SpecializationCensus::tagProgram(llvm::Module &program) {
       site.indirect = !callee;
       site.callee = callee ? callee->getName().str() : "(indirect)";
       site.caller = fn.getName().str();
+      if (callee)
+        state->entryNames.insert(site.callee);
       inst.setMetadata(
           kind, llvm::MDNode::get(
                     ctx, llvm::ConstantAsMetadata::get(llvm::ConstantInt::get(
@@ -233,6 +236,12 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
   std::vector<Copies> copies(state->sites.size());
   std::map<std::string, unsigned> residual; // callee -> hot residual calls
   std::map<std::string, std::string> residualMemory;
+  // Calls a pass rebuilt without the site tag, by callee name. Dead-argument
+  // elimination and argument promotion replace every call to a function whose
+  // signature they change, keeping its name; those sites still exist. A
+  // rebuilt call inside an inlined runtime body can be taken for a program
+  // site, which errs toward general.
+  std::map<std::string, std::vector<Copies>> retagged;
   unsigned untagged = 0;
 
   auto blockerOf = [&](const llvm::CallBase &call,
@@ -314,6 +323,15 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
           if (callee)
             residualMemory[name] = memoryClass(*callee);
         }
+      } else if (callee && state->entryNames.contains(callee->getName())) {
+        Copies c;
+        if (cold(inst.getParent()))
+          c.cold = 1;
+        else {
+          c.hot = 1;
+          c.blocker = blockerOf(*call, fn);
+        }
+        retagged[callee->getName().str()].push_back(std::move(c));
       } else {
         ++untagged; // created by a pass, or merged copies lost the tag
       }
@@ -335,7 +353,18 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
     ++e.sites;
     e.body = site.body;
     e.size = site.size;
-    const Copies &c = copies[i];
+    Copies c = copies[i];
+    if (!c.hot && !c.cold) {
+      // A site with no tagged copy takes one rebuilt call to its callee, hot
+      // ones first, so a call that survives is never counted as gone.
+      auto &left = retagged[site.callee];
+      auto hot = llvm::find_if(left, [](const Copies &x) { return x.hot; });
+      auto pick = hot != left.end() ? hot : left.begin();
+      if (pick != left.end()) {
+        c = *pick;
+        left.erase(pick);
+      }
+    }
     if (c.hot) {
       ++e.general;
       ++totals[3];
