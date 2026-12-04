@@ -163,6 +163,12 @@ impl Module<'_, '_> {
         }
     }
 
+    /// Whether throws carry a source site to the host's uncaught-exception
+    /// report. A `finally` that saves a pending throw must keep its site too.
+    pub(super) fn reports_throw_sites(&self) -> bool {
+        self.fatal_excerpt_path().is_some()
+    }
+
     pub(super) fn fatal_excerpt_path(&self) -> Option<&str> {
         if let Some(eval) = self.eval_stack() {
             Some(if eval.source_url {
