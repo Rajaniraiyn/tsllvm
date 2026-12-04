@@ -157,10 +157,11 @@ static bool temporal_string_options(tsv options, const char *service,
                        "smallestUnit", false, false, &format->smallest_unit);
 }
 
+// ToIntegerWithTruncation: NaN and the infinities are RangeErrors.
 static bool temporal_integer(tsv value, double *integer) {
   if (!numeric_value(value, integer))
     return false;
-  if (isinf(*integer)) {
+  if (!isfinite(*integer)) {
     range_error("Expected a finite Temporal field");
     return false;
   }
