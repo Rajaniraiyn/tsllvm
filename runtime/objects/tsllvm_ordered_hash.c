@@ -191,8 +191,12 @@ static void collection_put(tsordered_table *table, tsv value, tsv payload) {
       return;
     }
     if (table->occupied >= table->capacity / 2) {
+      // Rehashing in place only pays off when it frees many buckets. Grow
+      // once live entries fill 3/8 of the table, so the next rehash is at
+      // least capacity/8 insertions away and delete-insert churn on a table
+      // of stable size stays amortized O(1).
       size_t capacity = table->capacity;
-      if (table->count >= capacity / 2) {
+      if (table->count >= capacity / 2 - capacity / 8) {
         if (capacity > SIZE_MAX / 2)
           fatal("collection capacity exceeded");
         capacity *= 2;
