@@ -46,19 +46,12 @@ static RT_COLD_PATH tsv get_literal_miss(tsv receiver, tsv key,
                                 NULL, cache, atom);
 }
 
-// Always inline, so the generic entry folds the hinted branch away and stays
-// the code the type-erased program runs (principle 6: no crowding out).
-// Sharing one copy once a program also reads through a slot hint slowed every
-// generic literal read in Octane Richards by about 8%.
-RT_INLINE tsv get_literal(tsv receiver, tsv key, tsliteral_read_cache *cache,
-                          const uint64_t *atom, uint64_t prediction) {
-  tsobject *obj = literal_cache_object(receiver);
-  if (!obj)
-    return get_literal_miss(receiver, key, cache, atom, false);
-  uint64_t plan = cache->own;
-  if (__builtin_expect_with_probability(property_plan_matches(obj, plan), 1,
-                                        2000.0 / 2001.0))
-    return read_literal_slot(obj, plan);
+// Everything after the own-plan check: prototype and polymorphic plans, the
+// slot prediction and the generic lookup. Out of line, so the entry below is
+// small enough for LLVM to inline at every literal read.
+static __attribute__((noinline)) tsv get_literal_slow(
+    tsobject *obj, tsv receiver, tsv key, tsliteral_read_cache *cache,
+    const uint64_t *atom, uint64_t prediction) {
   for (size_t i = 0; i < TSLLVM_LITERAL_READ_ADDITIONAL; ++i) {
     tsliteral_read_entry entry = cache->additional[i];
     if (!entry.plan)
@@ -77,16 +70,24 @@ RT_INLINE tsv get_literal(tsv receiver, tsv key, tsliteral_read_cache *cache,
   return get_literal_miss(receiver, key, cache, atom, true);
 }
 
+// One entry for every literal-key read. `prediction` is a TypeScript slot
+// hint or UINT64_MAX. It is a constant at each call site and only the slow
+// path reads it, so the inlined hit path is the same with hints on, off or
+// lying, and IPSCCP folds the hinted branch out of `get_literal_slow` when no
+// site passes a hint (principle 6). A second entry for hinted reads used to
+// share one non-inlined copy of this code with the generic reads and slowed
+// Octane Richards by about 8%; with the hit path inlined there is no copy.
 tsv tsllvm_rt_object_get_literal(tsv receiver, tsv key,
                                  tsliteral_read_cache *cache,
-                                 const uint64_t *atom) {
-  return get_literal(receiver, key, cache, atom, UINT64_MAX);
-}
-
-tsv tsllvm_rt_object_get_hinted(tsv receiver, tsv key,
-                                tsliteral_read_cache *cache,
-                                const uint64_t *atom, uint64_t slot) {
-  return get_literal(receiver, key, cache, atom, slot);
+                                 const uint64_t *atom, uint64_t prediction) {
+  tsobject *obj = literal_cache_object(receiver);
+  if (!obj)
+    return get_literal_miss(receiver, key, cache, atom, false);
+  uint64_t plan = cache->own;
+  if (__builtin_expect_with_probability(property_plan_matches(obj, plan), 1,
+                                        2000.0 / 2001.0))
+    return read_literal_slot(obj, plan);
+  return get_literal_slow(obj, receiver, key, cache, atom, prediction);
 }
 
 static RT_COLD_PATH tsv set_literal_miss(tsv receiver, tsv key, tsv data,

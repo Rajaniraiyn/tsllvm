@@ -17,6 +17,7 @@
 // NATIVE: llvm.call @tsllvm_rt_stable_own_data_hinted
 // NATIVE: llvm.icmp
 // NATIVE: llvm.cond_br
-// NATIVE: llvm.call @tsllvm_rt_object_get_hinted
+// NATIVE: %[[SLOT:.*]] = llvm.mlir.constant(1 : i64) : i64
+// NATIVE: llvm.call @tsllvm_rt_object_get_literal({{.*}}, %[[SLOT]])
 
 // OFF: dyn.object.get

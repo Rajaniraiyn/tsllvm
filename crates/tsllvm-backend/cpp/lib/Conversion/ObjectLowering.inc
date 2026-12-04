@@ -37,12 +37,13 @@ template <typename Op> struct PropertyAccessLowering : RtPattern<Op> {
         callee = "tsllvm_rt_object_get_number_key";
       else if (literal) {
         args.push_back(rt.stringStorage(rw, loc, literal.getValue()));
+        // The slot hint is a constant argument; no hint is UINT64_MAX.
         auto slot = op.getHintedSlotAttr();
-        if (slot && !rt.options.forceIntrinsicMiss) {
-          callee = "tsllvm_rt_object_get_hinted";
-          args.push_back(rt.constI64(rw, loc, slot.getInt()));
-        } else
-          callee = "tsllvm_rt_object_get_literal";
+        callee = "tsllvm_rt_object_get_literal";
+        args.push_back(rt.constI64(rw, loc,
+                                   slot && !rt.options.forceIntrinsicMiss
+                                       ? static_cast<uint64_t>(slot.getInt())
+                                       : UINT64_MAX));
       }
     }
     if constexpr (std::is_same_v<Op, dyn::ObjectSetOp>) {

@@ -726,10 +726,9 @@ def tsllvm_rt_object_delete : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_uint6
 def tsllvm_rt_object_get : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_uint64_t_Ptr]>;
 def tsllvm_rt_object_get_elements_hinted :
     RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_uint64_t_Ptr, ABI_uint64_t]>;
-def tsllvm_rt_object_get_hinted :
-    RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_tsliteral_read_cache_Ptr, ABI_const_uint64_t_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_object_get_i32_key : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_int32_t, ABI_uint64_t_Ptr]>;
-def tsllvm_rt_object_get_literal : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_tsliteral_read_cache_Ptr, ABI_const_uint64_t_Ptr]>;
+def tsllvm_rt_object_get_literal :
+    RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_tsliteral_read_cache_Ptr, ABI_const_uint64_t_Ptr, ABI_uint64_t]>;
 def tsllvm_rt_object_get_number_key : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv, ABI_uint64_t_Ptr]>;
 def tsllvm_rt_object_has : RuntimeEntry<ABI_tsv, [ABI_tsv, ABI_tsv]>;
 def tsllvm_rt_object_new : RuntimeEntry<ABI_tsv, []>;
