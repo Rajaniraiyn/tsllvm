@@ -109,6 +109,10 @@ std::string emitLoweredMLIR(mlir::ModuleOp module,
 
 // Function metadata on runtime and provider code, for code placement.
 inline constexpr llvm::StringLiteral RuntimeTextMetadata = "tsllvm.runtime";
+// Function metadata on runtime code that calls program code directly, such as
+// main. Inlining can move hot program code into these functions.
+inline constexpr llvm::StringLiteral ProgramEntryMetadata =
+    "tsllvm.program-entry";
 
 std::string emitLLVM(llvm::Module &mod, llvm::TargetMachine &tm,
                      const TsllvmCompileOptionsV1 &opts, PhaseTimer &timer);

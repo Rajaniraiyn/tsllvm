@@ -64,27 +64,45 @@ std::string emitLoweredMLIR(mlir::ModuleOp module,
   });
 }
 
-// Emit program functions ahead of runtime functions, the first at a cache
-// line. Program code then keeps its cache-line offsets when runtime code it
+// Emit program functions first, the first at a cache line; then runtime
+// functions that call program code directly, each at a cache line, since
+// inlining may have moved program code into them; then the rest of the
+// runtime. Program code then keeps its cache-line offsets when runtime code it
 // does not call changes size. Cold functions of either kind still go to the
 // linker's separate unlikely text.
 static void placeProgramText(llvm::Module &module) {
-  unsigned kind = module.getContext().getMDKindID(RuntimeTextMetadata);
+  auto &ctx = module.getContext();
+  unsigned runtimeKind = ctx.getMDKindID(RuntimeTextMetadata);
+  unsigned entryKind = ctx.getMDKindID(ProgramEntryMetadata);
   auto &functions = module.getFunctionList();
+  llvm::SmallVector<llvm::Function *> entries;
   llvm::SmallVector<llvm::Function *> runtime;
   for (llvm::Function &fn : module)
-    if (fn.getMetadata(kind))
+    if (fn.getMetadata(entryKind))
+      entries.push_back(&fn);
+    else if (fn.getMetadata(runtimeKind))
       runtime.push_back(&fn);
+  auto placed = [](llvm::Function &fn) {
+    return !fn.isDeclaration() && !fn.hasFnAttribute(llvm::Attribute::Cold) &&
+           !fn.getSectionPrefix() && !fn.hasSection();
+  };
+  auto align = [](llvm::Function &fn) {
+    fn.setAlignment(std::max(fn.getAlign().valueOrOne(), llvm::Align(64)));
+  };
+  for (llvm::Function *fn : entries) {
+    functions.splice(functions.end(), functions, fn->getIterator());
+    if (placed(*fn))
+      align(*fn);
+  }
   for (llvm::Function *fn : runtime)
     functions.splice(functions.end(), functions, fn->getIterator());
   for (llvm::Function &fn : module) {
-    if (fn.getMetadata(kind))
+    if (fn.getMetadata(runtimeKind))
       break;
-    if (fn.isDeclaration() || fn.hasFnAttribute(llvm::Attribute::Cold) ||
-        fn.getSectionPrefix() || fn.hasSection())
-      continue;
-    fn.setAlignment(std::max(fn.getAlign().valueOrOne(), llvm::Align(64)));
-    break;
+    if (placed(fn)) {
+      align(fn);
+      break;
+    }
   }
 }
 

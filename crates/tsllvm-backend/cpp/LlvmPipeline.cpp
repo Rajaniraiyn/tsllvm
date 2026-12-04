@@ -85,6 +85,27 @@ void markRuntimeText(llvm::Module &module) {
       fn.setMetadata(RuntimeTextMetadata, tag);
 }
 
+// After the program is linked, mark runtime functions that call a program
+// function directly. The optimizer may inline program code, such as the whole
+// top level into main, into them, so placement keeps them with program text.
+void markProgramEntries(llvm::Module &module) {
+  unsigned runtime = module.getContext().getMDKindID(RuntimeTextMetadata);
+  auto *tag = llvm::MDNode::get(module.getContext(), {});
+  for (llvm::Function &fn : module) {
+    if (!fn.getMetadata(runtime))
+      continue;
+    bool entry =
+        llvm::any_of(llvm::instructions(fn), [&](llvm::Instruction &inst) {
+          auto *call = llvm::dyn_cast<llvm::CallBase>(&inst);
+          auto *callee = call ? call->getCalledFunction() : nullptr;
+          return callee && !callee->isDeclaration() &&
+                 !callee->getMetadata(runtime);
+        });
+    if (entry)
+      fn.setMetadata(ProgramEntryMetadata, tag);
+  }
+}
+
 void addRuntimePadding(llvm::Module &module, unsigned bytes) {
   auto &ctx = module.getContext();
   auto *type = llvm::FunctionType::get(llvm::Type::getVoidTy(ctx), false);
@@ -864,6 +885,7 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
     markRuntimeText(*mod);
     if (llvm::Linker::linkModules(*mod, std::move(program)))
       return fail(error, "linking the runtime failed");
+    markProgramEntries(*mod);
     if (hasProgramHeapRoots && mod->getTargetTriple().isMacOSX()) {
       auto *slot = mod->getGlobalVariable(MacProgramHeapRootBinding);
       auto *roots = mod->getFunction(ProgramHeapRoots);

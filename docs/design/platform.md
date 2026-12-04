@@ -50,7 +50,9 @@ Compile-time platform facts neither freeze JS properties nor replace the
 Code placement follows one rule for the linked module. Program functions,
 including runtime bodies inlined into them, are emitted ahead of runtime and
 provider functions. The first ordinary program function starts on a 64-byte
-line. Functions that LLVM marks cold, in the program or the runtime, go to the
+line. Runtime functions that call program code directly, such as `main`,
+into which the optimizer inlines the program's top level, follow the program
+functions, each on its own 64-byte line. Functions that LLVM marks cold, in the program or the runtime, go to the
 linker's unlikely text, which precedes ordinary text. A change to runtime code
 that the program does not call therefore cannot move program code within its
 cache lines. Measured performance differences then reflect code that changed,
