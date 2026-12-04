@@ -11,11 +11,15 @@ static void watch_property(tsobject *holder, tsstr *key, tswatchpoint *point) {
   link_watchpoint(holder, point, &point->first);
 }
 
+static uint32_t array_index(tsstr *key);
+
 static void invalidate_property(tsobject *holder, tsstr *key) {
   for (tswatchlink *link = holder->properties.watchpoints; link;
        link = link->next) {
     tswatchpoint *point = link->point;
-    if (point->valid && (!key || str_eq(point->key, key)))
+    if (point->valid &&
+        (!key || (point->indices ? array_index(key) != UINT32_MAX
+                                 : str_eq(point->key, key))))
       point->valid = false;
   }
 }

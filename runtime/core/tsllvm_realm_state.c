@@ -8,10 +8,12 @@ struct tswatchlink {
   tswatchpoint *point;
 };
 
+// A watchpoint covers one key, or with `indices` every array index key.
 struct tswatchpoint {
   tswatchlink first;
   tsstr *key;
   bool valid;
+  bool indices;
 };
 
 #define CONSOLE(name, formatter, args, effects, specialization)
@@ -148,6 +150,7 @@ static inline void leave_realm(tsrealm *saved) {
 #define string_iterator_prototype REALM_STATE(string_iterator_prototype)
 #define array_iterable REALM_STATE(array_iterable)
 #define array_iterator_next REALM_STATE(array_iterator_next)
+#define array_prototypes_index_free REALM_STATE(array_prototypes_index_free)
 #define iterator_identity_cell REALM_STATE(iterator_identity_cell)
 #define array_iterator_absent_return REALM_STATE(array_iterator_absent_return)
 #define builtin_Iterator REALM_STATE(builtin_Iterator)

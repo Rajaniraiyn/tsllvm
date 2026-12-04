@@ -1160,7 +1160,10 @@ static tsv assign_property(tsv base, tsv receiver, tsv key, tsv data,
   return result == TSV_EXCEPTION ? result : data;
 }
 
-tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
+static tsv object_set_number_key(tsv receiver, tsv key, tsv data);
+
+static tsv object_set_generic(tsv receiver, tsv key, tsv data,
+                              uint64_t strict) {
   if (is_plain_object(receiver) && is_typed_array(as_object(receiver)) &&
       is_num(key))
     return typed_array_write((tsview *)as_object(receiver), to_d(key) + 0.0,
@@ -1168,6 +1171,17 @@ tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
                ? data
                : TSV_EXCEPTION;
   return assign_property(receiver, receiver, key, data, strict);
+}
+
+// Element stores whose key was not known to be a number at compile time
+// still take the array element paths.
+tsv tsllvm_rt_object_set(tsv receiver, tsv key, tsv data, uint64_t strict) {
+  if (is_array(receiver) && is_num(key)) {
+    tsv result = object_set_number_key(receiver, key, data);
+    if (result != TSV_HOLE)
+      return result;
+  }
+  return object_set_generic(receiver, key, data, strict);
 }
 
 #include "tsllvm_dense_access.c"
