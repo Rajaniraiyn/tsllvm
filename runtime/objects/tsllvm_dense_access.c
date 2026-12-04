@@ -88,8 +88,8 @@ static tsarray *number_key_element(tsv receiver, tsv key, uint32_t *index) {
   return numeric == *index ? new_element_access(receiver, *index) : NULL;
 }
 
-tsv tsllvm_rt_object_set_number_key(tsv receiver, tsv key, tsv data,
-                                    uint64_t strict) {
+// Returns TSV_HOLE when neither element path applies.
+static tsv object_set_number_key(tsv receiver, tsv key, tsv data) {
   uint32_t index;
   tsarray *array = own_dense_access(receiver, key, &index);
   if (array) {
@@ -98,9 +98,16 @@ tsv tsllvm_rt_object_set_number_key(tsv receiver, tsv key, tsv data,
   }
   array = number_key_element(receiver, key, &index);
   if (!array)
-    return tsllvm_rt_object_set(receiver, key, data, strict);
+    return TSV_HOLE;
   element_define(array, NULL, index, data);
   return data;
+}
+
+tsv tsllvm_rt_object_set_number_key(tsv receiver, tsv key, tsv data,
+                                    uint64_t strict) {
+  tsv result = object_set_number_key(receiver, key, data);
+  return result != TSV_HOLE ? result
+                            : object_set_generic(receiver, key, data, strict);
 }
 
 static inline tsarray *own_dense_i32_access(tsv receiver, int32_t index) {
@@ -125,7 +132,7 @@ tsv tsllvm_rt_object_set_i32_key(tsv receiver, int32_t key, tsv data,
   }
   array = key < 0 ? NULL : new_element_access(receiver, (uint32_t)key);
   if (!array)
-    return tsllvm_rt_object_set(receiver, from_d(key), data, strict);
+    return object_set_generic(receiver, from_d(key), data, strict);
   element_define(array, NULL, (uint32_t)key, data);
   return data;
 }
