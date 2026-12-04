@@ -28,7 +28,7 @@ export async function fetchTest262(): Promise<string> {
   mkdirSync(dirname(dest), { recursive: true });
   const scratch = mkdtempSync(join(dirname(dest), ".test262-"));
   try {
-    const res = await fetch(`https://codeload.github.com/tc39/test262/tar.gz/${rev}`);
+    const res = await fetch(`https://codeload.github.com/tc39/test262/tar.gz/${rev}`, { signal: AbortSignal.timeout(120_000) });
     if (!res.ok) throw new Error(`download test262 ${rev}: HTTP ${res.status}`);
     const tarball = join(scratch, "test262.tar.gz");
     writeFileSync(tarball, Buffer.from(await res.arrayBuffer()));

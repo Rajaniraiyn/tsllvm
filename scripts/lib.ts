@@ -25,8 +25,12 @@ export async function fetchPinned(url: string, digest: string, algorithm = "sha2
 
 /** Return `bytes` if they hash to `digest`; otherwise throw naming `label`. */
 export function checkDigest(bytes: Buffer, digest: string, label: string, algorithm = "sha256"): Buffer {
-  if (createHash(algorithm).update(bytes).digest("hex") !== digest) throw new Error(`checksum mismatch for ${label}`);
+  if (!hasDigest(bytes, digest, algorithm)) throw new Error(`checksum mismatch for ${label}`);
   return bytes;
+}
+
+export function hasDigest(bytes: Buffer, digest: string, algorithm = "sha256"): boolean {
+  return createHash(algorithm).update(bytes).digest("hex") === digest;
 }
 
 /** Use the reusable native runtime on the default host linker. */
