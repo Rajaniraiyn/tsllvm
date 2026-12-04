@@ -42,8 +42,9 @@ function main() {
     }
   }
   const selected = codeqlLanguages(paths);
+  const skipped = languages.filter((language) => !selected.includes(language));
   console.log(paths === undefined ? "all languages" : "changed paths", selected);
-  appendFileSync(GITHUB_OUTPUT!, `languages=${JSON.stringify(selected)}\n`);
+  appendFileSync(GITHUB_OUTPUT!, `languages=${JSON.stringify(selected)}\nskipped=${JSON.stringify(skipped)}\n`);
 }
 
 if (import.meta.main) main();

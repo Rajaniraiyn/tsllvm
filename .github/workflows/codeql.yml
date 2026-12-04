@@ -26,6 +26,7 @@ jobs:
       pull-requests: read
     outputs:
       languages: ${{ steps.select.outputs.languages }}
+      skipped: ${{ steps.select.outputs.skipped }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,4 +61,31 @@ jobs:
           config-file: .github/codeql/codeql-config.yml
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
+          category: /language:${{ matrix.language }}
+
+  # A pull request still reports every configuration that main has. For each
+  # language it skips, upload an empty analysis under the same tool and
+  # category, so code scanning compares all four instead of warning that a
+  # configuration is missing. Uploads to a PR ref never touch main's alerts.
+  unchanged:
+    name: Unchanged (${{ matrix.language }})
+    needs: languages
+    if: github.event_name == 'pull_request' && needs.languages.outputs.skipped != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ${{ fromJSON(needs.languages.outputs.skipped) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/codeql
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: .github/codeql/empty.sarif
           category: /language:${{ matrix.language }}
