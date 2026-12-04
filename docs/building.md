@@ -530,6 +530,14 @@ compiler and its LLVM libraries, and is uploaded as the current run's artifact
 so all consumers use the same package. A miss builds from source. In-repository
 PR runs can also save the package to their own merge-ref cache for reruns.
 
+On a miss, the compiler, `native-tests` and `lint-backend` jobs compile the
+backend C++ through sccache (`.github/actions/cpp-cache`). The Rust cache
+drops workspace crates, so the backend build script reruns in every job; with
+sccache it recompiles only translation units whose preprocessed source
+changed. The compiler job saves the object cache, from `main` for everyone and
+from in-repository PRs for their own reruns, and the other two jobs restore
+it.
+
 In a representative full [PR run], the compiler job took 161 seconds,
 including 113 seconds building the compiler and 18 seconds setting up LLVM.
 A package hit skips those steps, the Rust toolchain and dependency cache

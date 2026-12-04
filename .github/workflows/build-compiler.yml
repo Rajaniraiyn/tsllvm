@@ -37,7 +37,9 @@ jobs:
       - uses: ./.github/actions/mise
         if: steps.compiler-package.outputs.cache-hit != 'true'
         with:
-          tools: rust node conda:mlir conda:clang-23 clang-format
+          tools: rust node conda:mlir conda:clang-23 clang-format sccache
+      - uses: ./.github/actions/cpp-cache
+        if: steps.compiler-package.outputs.cache-hit != 'true'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.compiler-package.outputs.cache-hit != 'true'
         with:
@@ -45,6 +47,19 @@ jobs:
       - name: Build compiler
         if: steps.compiler-package.outputs.cache-hit != 'true'
         run: mise run build
+      - name: Report C++ cache hits
+        if: steps.compiler-package.outputs.cache-hit != 'true'
+        run: sccache --show-stats
+      - name: Save C++ objects
+        # The same objects serve native-tests and lint-backend, which only restore.
+        if: >-
+          steps.compiler-package.outputs.cache-hit != 'true' &&
+          (github.ref == 'refs/heads/main' ||
+           (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository))
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sccache
+          key: sccache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock') }}-${{ github.run_id }}
       - name: Package compiler and shared libraries
         if: steps.compiler-package.outputs.cache-hit != 'true'
         run: |
