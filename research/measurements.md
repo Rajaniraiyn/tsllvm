@@ -579,3 +579,33 @@ The pipeline is the LLVM 23 O2 per-module pipeline over the linked module.
 - **SLP vectorization** formed 72 trees and judged most candidates not beneficial.
 
 The [specializer design](../docs/design/specializer.md) draws its plan from these numbers.
+
+## Program text placement (2026-12-04)
+
+Issue #1064. Before this change, the linked module emitted runtime functions ahead of program functions. On the base compiler (main `036b471c`) and the compiler from #1049, both workloads produce identical normalized `objdump` for every `tsjs_*` function. The only difference is one string-constant address. #1049 changes only seven RegExp helpers, which neither workload calls. Those helpers sit ahead of the program, so every program function moved by 352 bytes (octane-richards) or 368 bytes (octane-deltablue), and each landed at a different offset within its 64-byte line. The typed-build gate then swung on unchanged code. Richards NaN-box measured −1.8% on #1048 and +1.5% on #1049, on the same program code, and two rows failed the +2% bound.
+
+Local paired runs (i7-13620H, 25 rounds, deltablue NaN-box, annotated against erased):
+
+| Build | Annotated vs erased |
+| --- | --- |
+| Base compiler | −0.5% |
+| #1049 compiler | +1.2% |
+| Both with `-Xllvm -align-all-functions=6` | +0.2% / +0.0% |
+
+Two choices were considered:
+
+- **Align every function to 64 bytes.** This held the offsets, at a cost of about 45 KB (+0.5%) on deltablue.
+- **Place program text first.** The backend tags runtime and provider functions before linking the program in. Just before code generation it moves them behind the program functions and aligns the first ordinary program function to 64 bytes.
+
+Placing program text first costs at most 63 bytes of padding and adds no padding between functions, so it was chosen.
+
+Runtime functions that LLVM marks cold already go to the linker's unlikely text, which precedes ordinary text. So the order is:
+
+1. cold code;
+2. startup objects;
+3. program code, starting on a line;
+4. warm runtime code.
+
+A hidden test option, `-tsllvm-runtime-padding=N`, adds an uncalled runtime function of about N bytes ahead of both the warm and the cold runtime text. On deltablue, builds with N=16 and N=400 moved the first program function by 320 bytes, and none of the 138 `tsjs_*` functions changed its address modulo 64. The driver test `runtime_code_size_does_not_move_program_functions` checks the same property on `bench/typed/octane-deltablue.ts`.
+
+Not done here: ordering warm runtime functions by measured hotness. Without a profile, the compiler cannot tell which runtime functions are hot. Placing program code first makes that ordering independent of the program's offsets.

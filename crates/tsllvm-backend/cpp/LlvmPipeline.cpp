@@ -71,6 +71,74 @@ llvm::cl::opt<bool> loopInterleave("tsllvm-loop-interleave",
                                    llvm::cl::init(true), llvm::cl::Hidden);
 llvm::cl::opt<bool> mergeFunctions("tsllvm-merge-functions",
                                    llvm::cl::init(true), llvm::cl::Hidden);
+// Test only: an uncalled runtime function of about this many bytes in front
+// of the runtime's ordinary text and another in front of its cold text.
+llvm::cl::opt<unsigned> runtimePadding("tsllvm-runtime-padding",
+                                       llvm::cl::init(0), llvm::cl::Hidden);
+
+// Runtime and provider bitcode is tagged before the program is linked in, so
+// code placement can tell the two apart after optimization.
+constexpr llvm::StringLiteral RuntimeText = "tsllvm.runtime";
+
+void markRuntimeText(llvm::Module &module) {
+  auto *tag = llvm::MDNode::get(module.getContext(), {});
+  for (llvm::Function &fn : module)
+    if (!fn.isDeclaration())
+      fn.setMetadata(RuntimeText, tag);
+}
+
+void addRuntimePadding(llvm::Module &module, unsigned bytes) {
+  auto &ctx = module.getContext();
+  auto *type = llvm::FunctionType::get(llvm::Type::getVoidTy(ctx), false);
+  // Each volatile byte store is a few bytes of code on every target.
+  auto *sink = new llvm::GlobalVariable(
+      module, llvm::Type::getInt8Ty(ctx), false,
+      llvm::GlobalValue::InternalLinkage,
+      llvm::ConstantInt::get(llvm::Type::getInt8Ty(ctx), 0),
+      "tsllvm_runtime_padding_sink");
+  llvm::SmallVector<llvm::GlobalValue *, 2> used;
+  for (bool cold : {false, true}) {
+    auto *fn = llvm::Function::Create(type, llvm::GlobalValue::InternalLinkage,
+                                      cold ? "tsllvm_runtime_padding_cold"
+                                           : "tsllvm_runtime_padding");
+    module.getFunctionList().push_front(fn);
+    fn->addFnAttr(llvm::Attribute::NoInline);
+    if (cold) {
+      fn->addFnAttr(llvm::Attribute::Cold);
+      fn->setSectionPrefix("unlikely");
+    }
+    llvm::IRBuilder<> builder(llvm::BasicBlock::Create(ctx, "", fn));
+    for (unsigned i = 0; i < bytes / 8; ++i)
+      builder.CreateStore(builder.getInt8(i), sink, /*isVolatile=*/true);
+    builder.CreateRetVoid();
+    used.push_back(fn);
+  }
+  llvm::appendToUsed(module, used);
+}
+
+// Emit program functions ahead of runtime functions, the first at a cache
+// line. Program code then keeps its cache-line offsets when runtime code it
+// does not call changes size. Cold functions of either kind still go to the
+// linker's separate unlikely text.
+void placeProgramText(llvm::Module &module) {
+  unsigned kind = module.getContext().getMDKindID(RuntimeText);
+  auto &functions = module.getFunctionList();
+  llvm::SmallVector<llvm::Function *> runtime;
+  for (llvm::Function &fn : module)
+    if (fn.getMetadata(kind))
+      runtime.push_back(&fn);
+  for (llvm::Function *fn : runtime)
+    functions.splice(functions.end(), functions, fn->getIterator());
+  for (llvm::Function &fn : module) {
+    if (fn.getMetadata(kind))
+      break;
+    if (fn.isDeclaration() || fn.hasFnAttribute(llvm::Attribute::Cold) ||
+        fn.getSectionPrefix() || fn.hasSection())
+      continue;
+    fn.setAlignment(std::max(fn.getAlign().valueOrOne(), llvm::Align(64)));
+    break;
+  }
+}
 
 void anchorRuntimeEntryDebugInfo(llvm::Module &module) {
   auto *main = module.getFunction("main");
@@ -817,6 +885,9 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
       retainRegExpCompiler(*mod);
   } else {
     stage(opts, "link runtime bitcode");
+    if (runtimePadding)
+      addRuntimePadding(*mod, runtimePadding);
+    markRuntimeText(*mod);
     if (llvm::Linker::linkModules(*mod, std::move(program)))
       return fail(error, "linking the runtime failed");
     if (hasProgramHeapRoots && mod->getTargetTriple().isMacOSX()) {
@@ -854,6 +925,7 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
     auto provider = llvm::parseBitcodeFile(buffer->getMemBufferRef(), llctx);
     if (!provider)
       return provider.takeError();
+    markRuntimeText(**provider);
     if (llvm::Linker::linkModules(*mod, std::move(*provider)))
       return llvm::createStringError("could not link bitcode");
     return llvm::Error::success();
@@ -943,6 +1015,7 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
       *requirements |= TsllvmLink_regexp_compiler;
   }
   timer.begin(timings ? &timings->codegen : nullptr);
+  placeProgramText(*mod);
 
   if (auto msg = emitLLVM(*mod, tm, opts, timer); !msg.empty())
     return fail(error, msg);

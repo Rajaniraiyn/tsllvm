@@ -954,3 +954,53 @@ fn malformed_intl_locale_profiles_fail_at_option_parsing() {
             .contains("-C intl-locales expects all or comma-separated language tags")
     );
 }
+
+// Program functions keep their cache-line offsets when runtime code they do
+// not call changes size (#1064), in both the ordinary and the cold text.
+#[test]
+fn runtime_code_size_does_not_move_program_functions() {
+    let mut test = Test::new();
+    // DeltaBlue keeps over a hundred program functions out of line.
+    let workload =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/typed/octane-deltablue.ts");
+    test.input = test.path("deltablue.ts");
+    fs::write(
+        &test.input,
+        format!(
+            "function BenchmarkSuite() {{}}\nfunction Benchmark() {{}}\n{}\ndeltaBlue();\nconsole.log('done');\n",
+            fs::read_to_string(workload).unwrap()
+        ),
+    )
+    .unwrap();
+    let offsets = |name: &str, padding: u32| {
+        checked(test.build(&[
+            "-O2",
+            "-o",
+            name,
+            &format!("-Xllvm=-tsllvm-runtime-padding={padding}"),
+        ]));
+        let symbols = String::from_utf8(test.tool("nm", &[name]).stdout).unwrap();
+        let mut padded = 0;
+        let mut offsets = Vec::new();
+        for line in symbols.lines() {
+            let fields: Vec<_> = line.split_whitespace().collect();
+            let [address, "t" | "T", symbol] = fields[..] else {
+                continue;
+            };
+            let address = u64::from_str_radix(address, 16).unwrap();
+            if symbol.starts_with("tsllvm_runtime_padding") {
+                padded += 1;
+            } else if symbol.starts_with("tsjs_") {
+                offsets.push((symbol.to_owned(), address % 64));
+            }
+        }
+        assert_eq!(padded, 2, "{name}: the padding functions were not linked");
+        offsets.sort();
+        offsets
+    };
+    let narrow = offsets("narrow.exe", 16);
+    let wide = offsets("wide.exe", 400);
+    assert!(narrow.len() > 100, "too few program functions: {narrow:?}");
+    assert_eq!(narrow, wide);
+    assert_eq!(test.run("wide.exe"), b"done\n");
+}
