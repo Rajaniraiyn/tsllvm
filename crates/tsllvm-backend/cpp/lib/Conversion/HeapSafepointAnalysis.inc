@@ -215,10 +215,17 @@ static void insertHeapPolls(Runtime &rt) {
   llvm::DenseSet<Operation *> certified;
   llvm::DenseMap<Operation *, SmallVector<Operation *>> callees;
   SmallVector<Operation *> rejected;
+  // A closed function without uses never runs, so its calls need no roots.
+  auto neverRuns = [&](func::FuncOp fn) {
+    return fn != entry && (fn.isPrivate() || fn->hasAttr(ClosedFunctionAttr)) &&
+           SymbolTable::symbolKnownUseEmpty(fn, module);
+  };
   for (const auto &[callee, calls] : callers) {
     certified.insert(callee);
     for (auto call : calls) {
       auto caller = call->getParentOfType<func::FuncOp>();
+      if (neverRuns(caller))
+        continue;
       if (!callRoots.count(call) || (caller != entry && !callers.count(caller)))
         rejected.push_back(callee);
       else

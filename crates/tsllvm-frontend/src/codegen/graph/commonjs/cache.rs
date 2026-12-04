@@ -4,7 +4,9 @@ use super::*;
 
 pub(super) fn emit_cache(out: &mut String, observable: bool) {
     out.push_str(concat!(dyn_op_name!(Global), " @cjs.cache\n"));
-    FunctionBuilder::dyn_value("cjs.cache.get").closed(true).begin(out);
+    FunctionBuilder::dyn_value("cjs.cache.get")
+        .closed(true)
+        .begin(out);
     out.push_str(concat!(
         r#"    %slot = "#,
         dyn_op_name!(GlobalRef),
