@@ -122,6 +122,7 @@ struct StackLeaveLowering : RtPattern<dyn::StackLeaveOp> {
 
 void populateStackPatterns(const TypeConverter &converter,
                            RewritePatternSet &patterns, Runtime &rt) {
-  patterns.add<StackSiteLowering, StackEnterLowering, StackLeaveLowering>(
+  patterns.add<StackSiteLowering, StackEnterLowering, StackLeaveLowering,
+               RuntimeCallLowering<dyn::StackGuardOp>>(
       converter, patterns.getContext(), rt);
 }

@@ -10,6 +10,7 @@ void tsllvm_rt_library_enter(void) {
     fputs("tsllvm: concurrent or reentrant call into a C export\n", stderr);
     _Exit(1);
   }
+  stack_measure();
   if (!tsllvm_library_initialized) {
     tsllvm_library_initialized = true;
     if (RT_LINKED(TSLLVM_LINK_NODE_PERFORMANCE))

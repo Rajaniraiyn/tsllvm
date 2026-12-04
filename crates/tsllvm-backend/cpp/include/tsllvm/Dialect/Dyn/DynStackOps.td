@@ -28,3 +28,13 @@ def Dyn_StackLeaveOp : Dyn_Op<"stack.leave"> {
   let arguments = (ins Dyn_StackFrameType:$frame);
   let assemblyFormat = "$frame attr-dict";
 }
+
+def Dyn_StackGuardOp : Dyn_Op<"stack.guard"> {
+  let summary = "Check the native stack limit at function entry";
+  let description = [{
+    Returns the exception token with a pending RangeError when the native
+    stack is below the current thread's limit, and undefined otherwise.
+  }];
+  let results = (outs Dyn_ValueType:$result);
+  let assemblyFormat = "attr-dict";
+}

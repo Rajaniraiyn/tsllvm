@@ -61,6 +61,10 @@ namespace {
 #include "LinkDemand.inc"
 // clang-format on
 
+// Off-switch for native stack limit checks (-Xllvm -tsllvm-stack-guards=0).
+llvm::cl::opt<bool> stackGuards("tsllvm-stack-guards", llvm::cl::init(true),
+                                llvm::cl::Hidden);
+
 } // namespace
 
 int compileProgram(llvm::StringRef mlirText, const RuntimeBitcode &bitcode,
@@ -195,6 +199,8 @@ int compileProgram(llvm::StringRef mlirText, const RuntimeBitcode &bitcode,
       pm.addPass(mlir::createMem2Reg());
       pm.addPass(mlir::createCanonicalizerPass());
       pm.addPass(mlir::createCSEPass());
+      if (stackGuards)
+        pm.addPass(tsllvm::createInsertStackGuards());
       if (emitsLLVM)
         pm.addPass(std::make_unique<LinkProviderDemandPass>(
             primitiveLocaleDemand, regexpRequired, closedWorld));

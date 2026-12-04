@@ -241,6 +241,46 @@ If the hook recaptures the holder, a successful return caches its result in
 the holder's current snapshot. `Error.captureStackTrace` is a replaceable
 native function that delegates to the same snapshot operation as Dyn IR.
 
+### Native stack limit
+
+Deep recursion throws Node's catchable `RangeError: Maximum call stack size
+exceeded` instead of faulting. Compiled code compares the stack pointer with
+a per-thread limit on entry.
+
+- `tsllvm-insert-stack-guards` puts `dyn.stack.guard` at the entry of each
+  function with a boxed result that can be reentered: a member of a direct
+  call cycle, or an entry whose symbol escapes to closures, the runtime or
+  another module. Every unbounded recursion passes through such an entry. A
+  private function whose callers are all known and which lies in no cycle
+  stays unguarded, so its result can still be narrowed. A resume entry is
+  left to the runtime entry that resumes it.
+- The guard stays an opaque runtime call through LLVM optimization, so
+  inlining does not copy it into callers. Afterwards each function keeps the
+  first guard of its entry block, and only if it still calls something, since
+  a leaf cannot recurse. The kept guard becomes a compare with the
+  thread-local limit and a branch to a cold thunk that raises the RangeError
+  and returns the exception token. In a Linux x86-64 executable this is
+  `cmp %fs:limit@TPOFF, %rsp; jb thunk`, and a frameless function stays
+  frameless.
+- A thread measures its stack before it runs compiled code: `main` and each C
+  export entry call `pthread_getattr_np` on Linux or
+  `pthread_get_stackaddr_np` on Darwin. A thread that has not measured has a
+  zero limit and is unchecked. The limit leaves a 256 KiB reserve, or a
+  quarter of a stack under 1 MiB, for `catch` and `finally` handlers and the
+  runtime calls they make. While the RangeError is built the limit drops to a
+  quarter of the reserve, so error construction and stack hooks can run.
+- `-Xllvm -tsllvm-stack-guards=0` removes the checks.
+
+A guard page with a `sigaltstack` SIGSEGV handler adds nothing to the hot
+path, but the fault can land in any instruction, including runtime C and the
+middle of a prologue, where no completion can be delivered. Turning it into a
+catchable throw would need unwinding through frames that hold reference
+counts, logical stack records and pending cleanup, which the sentinel ABI
+does not have, so it could only print a fatal message. The compare costs
+about 2% on `fib(38)` and 4% on 10^8 calls of `(a, b) => a + b`
+through an array (median of 21 runs against `-tsllvm-stack-guards=0`, Linux
+x86-64, both encodings).
+
 ## 4. Residual dispatcher and OS adapters
 
 FFI callback registration is synchronous and owned by its library handle.

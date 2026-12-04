@@ -3,11 +3,13 @@
 #include "tsllvm_intrinsic_ids.h"
 #include "tsllvm_layout.h"
 #include "tsllvm_value.h"
+#include "llvm/ADT/MapVector.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/ADT/StringSwitch.h"
+#include "llvm/Analysis/ConstantFolding.h"
 #include "llvm/BinaryFormat/Dwarf.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/IR/Attributes.h"
@@ -17,7 +19,9 @@
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalVariable.h"
 #include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/InstIterator.h"
 #include "llvm/IR/LLVMContext.h"
+#include "llvm/IR/MDBuilder.h"
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include "llvm/IR/PassInstrumentation.h"
@@ -38,6 +42,7 @@
 #include "llvm/Transforms/Scalar/InstSimplifyPass.h"
 #include "llvm/Transforms/Scalar/SCCP.h"
 #include "llvm/Transforms/Scalar/SimplifyCFG.h"
+#include "llvm/Transforms/Utils/Local.h"
 #include "llvm/Transforms/Utils/ModuleUtils.h"
 #include <memory>
 #include <optional>
@@ -307,6 +312,143 @@ void optimize(llvm::Module &mod, llvm::TargetMachine &tm,
   instruments.getTimePasses().print();
 }
 
+// Replace a guard result with a word other than the exception token and fold
+// the tests of it.
+void dropStackGuard(llvm::CallInst &call) {
+  auto *passes = llvm::ConstantInt::get(call.getType(), 0);
+  llvm::SmallSetVector<llvm::BasicBlock *, 2> blocks;
+  auto operand = [&](llvm::Value *value) {
+    return value == &call ? passes : llvm::dyn_cast<llvm::Constant>(value);
+  };
+  for (llvm::User *user : llvm::make_early_inc_range(call.users())) {
+    auto *test = llvm::dyn_cast<llvm::ICmpInst>(user);
+    auto *lhs = test ? operand(test->getOperand(0)) : nullptr;
+    auto *rhs = test ? operand(test->getOperand(1)) : nullptr;
+    auto *folded = lhs && rhs ? llvm::ConstantFoldCompareInstOperands(
+                                    test->getPredicate(), lhs, rhs,
+                                    call.getModule()->getDataLayout())
+                              : nullptr;
+    if (!folded)
+      continue;
+    for (llvm::User *testUser : test->users())
+      if (auto *inst = llvm::dyn_cast<llvm::Instruction>(testUser))
+        blocks.insert(inst->getParent());
+    test->replaceAllUsesWith(folded);
+    test->eraseFromParent();
+  }
+  call.replaceAllUsesWith(passes);
+  call.eraseFromParent();
+  for (llvm::BasicBlock *block : blocks)
+    llvm::ConstantFoldTerminator(block, /*DeleteDeadConditions=*/true);
+}
+
+// Optimization may drop the overflow entry's constant result. The thunk
+// returns the exception token, so a guard's slow path is a sibling call.
+llvm::Function *overflowThunk(llvm::Function &overflow, llvm::Constant &token) {
+  llvm::Module &mod = *overflow.getParent();
+  llvm::StringRef name = "tsllvm_rt_stack_overflow_thunk";
+  if (llvm::Function *thunk = mod.getFunction(name))
+    return thunk;
+  auto *type = llvm::FunctionType::get(token.getType(), false);
+  auto *thunk = llvm::Function::Create(type, llvm::GlobalValue::InternalLinkage,
+                                       name, mod);
+  thunk->addFnAttr(llvm::Attribute::Cold);
+  thunk->addFnAttr(llvm::Attribute::NoInline);
+  thunk->addFnAttr(llvm::Attribute::NoUnwind);
+  if (auto cpu = overflow.getFnAttribute("target-cpu"); cpu.isValid())
+    thunk->addFnAttr(cpu);
+  if (auto features = overflow.getFnAttribute("target-features");
+      features.isValid())
+    thunk->addFnAttr(features);
+  llvm::IRBuilder<> builder(
+      llvm::BasicBlock::Create(mod.getContext(), "", thunk));
+  builder.CreateCall(&overflow)->setCallingConv(overflow.getCallingConv());
+  builder.CreateRet(&token);
+  return thunk;
+}
+
+// Stack guards stay calls through optimization, so inlining a guarded
+// function does not copy its check into the caller. Each function keeps the
+// first guard of its entry block and only if it still makes a call: a
+// recursion passes through the entry of some guarded function, and a leaf
+// cannot recurse. A kept guard becomes an inline limit check whose slow path
+// calls the overflow entry and returns, so the fast path needs no frame of
+// its own.
+void expandStackGuards(llvm::Module &mod, bool executable) {
+  llvm::Function *guard = mod.getFunction("tsllvm_rt_stack_guard");
+  if (!guard)
+    return;
+  const auto &layout = mod.getDataLayout();
+  auto *limit = mod.getGlobalVariable("tsllvm_rt_stack_limit", true);
+  llvm::Function *overflow = mod.getFunction("tsllvm_rt_stack_overflow");
+  // An executable's own thread-local block is at a fixed offset.
+  if (limit && executable && limit->hasLocalLinkage() &&
+      mod.getTargetTriple().isOSBinFormatELF())
+    limit->setThreadLocalMode(llvm::GlobalValue::LocalExecTLSModel);
+  const bool inlineCheck =
+      limit && limit->isThreadLocal() &&
+      limit->getValueType()->isIntegerTy(layout.getPointerSizeInBits()) &&
+      overflow && overflow->arg_empty();
+  llvm::MapVector<llvm::Function *, llvm::SmallVector<llvm::CallInst *, 1>>
+      sites;
+  for (llvm::User *user : guard->users())
+    if (auto *call = llvm::dyn_cast<llvm::CallInst>(user);
+        call && call->getCalledOperand() == guard)
+      sites[call->getFunction()].push_back(call);
+  for (auto &[fn, calls] : sites) {
+    bool callsOut = llvm::any_of(llvm::instructions(*fn), [&](auto &inst) {
+      auto *call = llvm::dyn_cast<llvm::CallBase>(&inst);
+      if (!call || call->getCalledOperand() == guard)
+        return false;
+      auto *callee = call->getCalledFunction();
+      return !callee || !callee->isIntrinsic();
+    });
+    llvm::CallInst *kept = nullptr;
+    if (callsOut)
+      for (llvm::Instruction &inst : fn->getEntryBlock())
+        if (llvm::is_contained(calls, &inst)) {
+          kept = llvm::cast<llvm::CallInst>(&inst);
+          break;
+        }
+    // The guard's caller compares its result with the exception token.
+    llvm::Constant *token = nullptr;
+    if (kept)
+      for (llvm::User *user : kept->users())
+        if (auto *test = llvm::dyn_cast<llvm::ICmpInst>(user))
+          token = llvm::dyn_cast<llvm::Constant>(
+              test->getOperand(test->getOperand(0) == kept ? 1 : 0));
+    if (kept && inlineCheck && token &&
+        fn->getReturnType() == token->getType()) {
+      llvm::BasicBlock *head = kept->getParent();
+      llvm::BasicBlock *body = head->splitBasicBlock(kept, "stack.ok");
+      auto &ctx = fn->getContext();
+      auto *slow = llvm::BasicBlock::Create(ctx, "stack.overflow", fn);
+      llvm::IRBuilder<> builder(slow);
+      builder.SetCurrentDebugLocation(kept->getDebugLoc());
+      auto *thrown = builder.CreateCall(overflowThunk(*overflow, *token));
+      thrown->setTailCall();
+      builder.CreateRet(thrown);
+
+      head->getTerminator()->eraseFromParent();
+      builder.SetInsertPoint(head);
+      auto *address = builder.CreateThreadLocalAddress(limit);
+      auto *bound = builder.CreateLoad(limit->getValueType(), address);
+      auto *stack = builder.CreateIntrinsic(llvm::Intrinsic::stackaddress,
+                                            {builder.getPtrTy()}, {});
+      auto *below = builder.CreateICmpULT(
+          builder.CreatePtrToInt(stack, bound->getType()), bound);
+      builder.CreateCondBr(below, slow, body,
+                           llvm::MDBuilder(ctx).createUnlikelyBranchWeights());
+      kept = nullptr;
+    }
+    for (llvm::CallInst *call : calls)
+      if (call != kept)
+        dropStackGuard(*call);
+  }
+  if (guard->use_empty() && guard->hasLocalLinkage())
+    guard->eraseFromParent();
+}
+
 } // namespace
 
 std::string loadRuntime(const TsllvmCompileOptionsV1 &opts,
@@ -530,6 +672,7 @@ int compileLLVM(std::unique_ptr<llvm::Module> program,
     llvm::TimePassesIsEnabled = previousTiming;
   });
   optimize(*mod, tm, opts);
+  expandStackGuards(*mod, !library);
   if (requirements) {
     *requirements |= programIntlRequirements(*mod);
     const auto *compiler = mod->getFunction("tsllvm_regexp_compile_linked");
