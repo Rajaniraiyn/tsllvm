@@ -47,6 +47,9 @@ jobs:
       - name: Build compiler
         if: steps.compiler-package.outputs.cache-hit != 'true'
         run: mise run build
+      - name: Report C++ cache hits
+        if: steps.compiler-package.outputs.cache-hit != 'true'
+        run: sccache --show-stats
       - name: Save C++ objects
         # The same objects serve native-tests and lint-backend, which only restore.
         if: >-
