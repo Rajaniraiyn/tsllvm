@@ -6,24 +6,55 @@ static bool isAllocatingHeapOp(Operation &op) {
       op);
 }
 
-// Calls, string building, coercions and thrown errors allocate in the runtime
-// without an allocating dyn op. Only declared effects without Allocate rule
-// an operation out.
-static bool mayAllocate(Operation &op) {
-  if (isAllocatingHeapOp(op) || isa<CallOpInterface>(op))
+// Garbage also comes from runtime allocation without an allocating dyn op:
+// unknown callees and string building. A direct call allocates if its
+// callee does. Other operations are not polled for, so programs that never
+// allocate keep no collector code.
+static bool allocatesLocally(Operation &op) {
+  if (isAllocatingHeapOp(op) || isa<dyn::InvokeOp, dyn::ConstructOp>(op))
     return true;
-  if (auto effects = dyn_cast<MemoryEffectOpInterface>(op))
-    return effects.hasEffect<MemoryEffects::Allocate>();
-  if (op.hasTrait<OpTrait::HasRecursiveMemoryEffects>())
-    return llvm::any_of(op.getRegions(), [](Region &region) {
-      return llvm::any_of(region.getOps(), [](Operation &nested) {
-        return mayAllocate(nested);
-      });
-    });
-  return true;
+  if (auto binary = dyn_cast<dyn::BinaryOp>(op))
+    return binary.getKind() == dyn::BinaryKind::Add;
+  if (auto unary = dyn_cast<dyn::UnaryOp>(op))
+    return unary.getKind() == dyn::UnaryKind::Tostring;
+  return isa<CallOpInterface>(op) && !isa<func::CallOp>(op);
 }
 
-static bool loopMayAllocate(Block &header, DominanceInfo &dominance) {
+class AllocationSummary {
+public:
+  explicit AllocationSummary(ModuleOp module) : symbols(module) {
+    bool changed = true;
+    while (changed) {
+      changed = false;
+      for (auto fn : module.getOps<func::FuncOp>())
+        if (!allocating.contains(fn) &&
+            llvm::any_of(fn.getBody().getOps(),
+                         [&](Operation &op) { return mayAllocate(op); }))
+          changed = allocating.insert(fn).second;
+    }
+  }
+
+  bool mayAllocate(Operation &op) const {
+    if (allocatesLocally(op))
+      return true;
+    auto call = dyn_cast<func::CallOp>(op);
+    if (!call)
+      return false;
+    auto callee = symbols.lookup<func::FuncOp>(call.getCallee());
+    return !callee || callee.isExternal() || allocating.contains(callee);
+  }
+
+  bool mayAllocate(Block &block) const {
+    return llvm::any_of(block, [&](Operation &op) { return mayAllocate(op); });
+  }
+
+private:
+  SymbolTable symbols;
+  llvm::DenseSet<Operation *> allocating;
+};
+
+static bool loopMayAllocate(Block &header, DominanceInfo &dominance,
+                            const AllocationSummary &summary) {
   llvm::SmallPtrSet<Block *, 16> body{&header};
   SmallVector<Block *> work;
   for (Block *pred : header.getPredecessors())
@@ -41,7 +72,7 @@ static bool loopMayAllocate(Block &header, DominanceInfo &dominance) {
         work.push_back(pred);
   }
   for (Block *block : body)
-    if (llvm::any_of(*block, mayAllocate))
+    if (summary.mayAllocate(*block))
       return true;
   return false;
 }
@@ -150,6 +181,7 @@ static void insertHeapPolls(Runtime &rt) {
       module.walk([](dyn::FrameCreateOp) { return WalkResult::interrupt(); })
           .wasInterrupted();
   auto callers = collectPrivateCallers(module, /*includeClosed=*/true);
+  AllocationSummary summary(module);
   llvm::DenseMap<Operation *, Operation *> targets;
   for (const auto &[callee, calls] : callers)
     for (func::CallOp call : calls)
@@ -179,9 +211,8 @@ static void insertHeapPolls(Runtime &rt) {
           valueOrder.try_emplace(result, valueOrder.size());
     }
 
-    bool allocates = llvm::any_of(fn.getBody(), [](Block &block) {
-      return llvm::any_of(block, mayAllocate);
-    });
+    bool allocates = llvm::any_of(
+        fn.getBody(), [&](Block &block) { return summary.mayAllocate(block); });
     for (Block &block : fn.getBody()) {
       const auto &liveOut = liveness.getLiveOut(&block);
       llvm::DenseSet<Value> live(liveOut.begin(), liveOut.end());
@@ -199,8 +230,9 @@ static void insertHeapPolls(Runtime &rt) {
         live.insert(op.operand_begin(), op.operand_end());
       }
 
-      bool poll = block.isEntryBlock() ? fn != entry && allocates
-                                       : loopMayAllocate(block, dominance);
+      bool poll = block.isEntryBlock()
+                      ? fn != entry && allocates
+                      : loopMayAllocate(block, dominance, summary);
       if (poll) {
         SmallVector<Value> atHeader(live.begin(), live.end());
         if (auto roots = classifyHeapRoots(atHeader, valueOrder, activeFrame))

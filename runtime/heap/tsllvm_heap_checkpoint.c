@@ -87,7 +87,9 @@ RT_COLD_PATH void tsllvm_rt_heap_poll(const uint64_t *slots, uint64_t boxed,
   tsllvm_rt_heap_pop_frame(&roots);
 }
 
-#ifdef TSLLVM_PUBLISHED_HEAP_ROOTS
+#ifndef TSLLVM_PUBLISHED_HEAP_ROOTS
+static void heap_report_occupancy(void) {}
+#else
 enum { HEAP_LAYOUT_LIMIT = HEAP_STACK_SNAPSHOT + 1 };
 
 static void heap_report_layouts(const char *label, const size_t *bytes) {
@@ -150,6 +152,7 @@ static void heap_report_host_collection(void) {
           "pause_ns=%llu maxrss_kib=%ld\n",
           heap_collections, heap_last_live_bytes, heap_peak_span_bytes,
           (unsigned long long)heap_pause_ns, peak_rss_kib);
-  heap_report_occupancy();
+  if (heap_occupancy_report)
+    heap_occupancy_report();
 #endif
 }
