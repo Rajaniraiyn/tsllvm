@@ -509,6 +509,18 @@ Test262 host fixtures uses `--unhandled-rejections=none`.
 Only `main` writes shared CI build and tool caches. Every third-party action
 is pinned to a commit SHA.
 
+CodeQL (`.github/workflows/codeql.yml`) analyzes every language on pushes to
+`main` and weekly. A pull request analyzes only the languages whose files it
+changes (`scripts/codeql-plan.ts`): Actions for `.github/` YAML, C/C++ for
+runtime and backend sources, JavaScript/TypeScript for scripts, Rust for
+crates and Cargo manifests. Paths excluded by `.github/codeql/codeql-config.yml`
+select nothing. Changes to the CodeQL configuration, or a failed diff lookup,
+select every language. For each skipped language the PR uploads an empty
+analysis (`.github/codeql/empty.sarif`) under the same category, so code
+scanning finds every configuration that `main` has and reports "No new
+alerts" instead of a missing-configuration warning. These uploads go to the
+PR merge ref and leave alerts on `main` untouched.
+
 The compiler job checks for an exact package cache hit before installing LLVM.
 The key covers the runner OS, architecture and image version, the build
 configuration and inputs, and the versioned toolchain setup. Fixture and
