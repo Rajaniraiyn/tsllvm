@@ -104,7 +104,7 @@ impl Module<'_, '_> {
         let takes_self = direct.is_none()
             && !direct_literal
             && (info.uses_self() || (commonjs && idx != 0) || self.tracks_function_identity(idx));
-        g.stack_identity = takes_self;
+        g.takes_self = takes_self;
         let takes_new_target = direct.is_none() && self.passes_new_target(idx);
         let takes_receiver = self.passes_receiver(idx);
         let sloppy_receiver = takes_receiver && !self.is_strict(idx);
@@ -357,10 +357,7 @@ impl Module<'_, '_> {
         function.begin(&mut output);
         output.push_str(&g.body);
         FunctionBuilder::end(&mut output, Some(g.location()));
-        if idx != 0
-            && !direct_literal
-            && (!info.declaration || self.closures.materialized.contains(&idx))
-        {
+        if !direct_literal && self.has_closure_entry(idx) {
             let wrapper = format!("{}.entry", info.symbol);
             let entry = FunctionBuilder::closure(&wrapper).closed(true);
             entry.begin(&mut output);
