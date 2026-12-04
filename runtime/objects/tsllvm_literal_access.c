@@ -46,9 +46,12 @@ static RT_COLD_PATH tsv get_literal_miss(tsv receiver, tsv key,
                                 NULL, cache, atom);
 }
 
-static inline tsv get_literal(tsv receiver, tsv key,
-                              tsliteral_read_cache *cache, const uint64_t *atom,
-                              uint64_t prediction) {
+// Always inline, so the generic entry folds the hinted branch away and stays
+// the code the type-erased program runs (principle 6: no crowding out).
+// Sharing one copy once a program also reads through a slot hint slowed every
+// generic literal read in Octane Richards by about 8%.
+RT_INLINE tsv get_literal(tsv receiver, tsv key, tsliteral_read_cache *cache,
+                          const uint64_t *atom, uint64_t prediction) {
   tsobject *obj = literal_cache_object(receiver);
   if (!obj)
     return get_literal_miss(receiver, key, cache, atom, false);
