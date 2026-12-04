@@ -63,7 +63,7 @@ The runtime stays ordinary C. Every entry used from compiled code follows these 
    - The pending-exception slot moves behind one `cold` accessor with `memory(inaccessiblemem: readwrite)`. Helpers that can only throw then stop clobbering arbitrary memory.
    - Pure numeric helpers keep `const`/`pure`.
    - Each attribute is derived by LLVM's `function-attrs` on the runtime bitcode at build time and diffed against the manifest. A declared attribute that inference contradicts fails the runtime build.
-4. **No opaque dispatch where identity is known.** Calls through `fn->code`, `frame->resume` and the `qsort` comparators become a compare against the expected entry followed by a direct call (`!callees` when there are several). The indirect call remains on the miss edge.
+4. **No opaque dispatch where identity is known.** Calls through `fn->code` and `frame->resume` become a compare against the expected entry followed by a direct call (`!callees` when there are several). The indirect call remains on the miss edge.
 5. **Bitcode for every dependency on the path.** This is already the [roadmap rule](roadmap.md#rules-that-apply-to-every-item).
 
 ### 2.2 Facts as IR
