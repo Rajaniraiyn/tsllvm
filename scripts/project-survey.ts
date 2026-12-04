@@ -330,6 +330,8 @@ interface CompileResult extends Cost {
   diagnostic?: string;
   diagnostics?: string[];
   exeBytes?: number;
+  sections?: Record<string, number>;
+  topSymbols?: [string, number][];
   strippedBytes?: number;
 }
 interface ServerResult {
@@ -357,11 +359,31 @@ export interface ProjectResult {
   node?: Cost;
   compile?: CompileResult;
   native?: Cost & { status: RunStatus; difference?: string };
+  jsProbe?: { status: CompileStatus; diagnostic?: string; run?: RunStatus };
   encodings?: (CompileResult & { run?: Cost & { status: RunStatus; difference?: string } })[];
   server?: { node?: ServerResult; native?: ServerResult };
   threads?: { workers: number; node?: Cost; native?: Cost & { status?: RunStatus } }[];
   long?: { scale: number; node?: Cost; native?: Cost & { status?: RunStatus } }[];
   seconds: number;
+}
+
+/** Section sizes and the largest symbols, to see what dominates an executable. */
+export function sizeBreakdown(exe: string): { sections?: Record<string, number>; topSymbols?: [string, number][] } {
+  try {
+    const sections: Record<string, number> = {};
+    for (const line of execFileSync("size", ["-A", exe], { encoding: "utf8" }).split("\n")) {
+      const [name, bytes] = line.trim().split(/\s+/);
+      if (name?.startsWith(".") && Number(bytes) >= 64 * 1024) sections[name] = Number(bytes);
+    }
+    const topSymbols = execFileSync("nm", ["-S", "--size-sort", exe], { encoding: "utf8", maxBuffer: 256 << 20, stdio: ["ignore", "pipe", "ignore"] })
+      .trim().split("\n").slice(-10).reverse().map((line) => {
+        const [, size, , name] = line.split(" ");
+        return [name ?? "", Number.parseInt(size ?? "0", 16)] as [string, number];
+      }).filter(([name]) => name);
+    return { sections, topSymbols };
+  } catch {
+    return {};
+  }
 }
 
 async function compile(compiler: string, entry: string, exe: string, project: Project, cwd: string, encoding?: string) {
@@ -381,6 +403,7 @@ async function compile(compiler: string, entry: string, exe: string, project: Pr
       result.strippedBytes = (await stat(join(cwd, exe + ".stripped"))).size;
       await rm(join(cwd, exe + ".stripped"));
     } catch { /* strip is optional */ }
+    if (!encoding) Object.assign(result, sizeBreakdown(join(cwd, exe)));
   }
   return result;
 }
@@ -398,6 +421,15 @@ async function surveyRun(project: Project, cwd: string, entries: { entry: string
   const want = await measure(nodeCmd, { cwd, env, seconds: limits.runSeconds, memory: limits.runMemory });
   if (want.code !== 0 || want.timedOut || want.killed) {
     result.oracle = { code: want.code, detail: firstDiagnostic(want.stderr) };
+  }
+  if (project.tier === 2) {
+    // Separate TypeScript syntax and resolution from the rest: compile TypeScript's own CommonJS output too.
+    const probe = await compile(compiler, entries.nodeEntry, "survey-js.exe", project, cwd);
+    result.jsProbe = { status: probe.status, diagnostic: probe.diagnostic && blockerKey(probe.diagnostic) };
+    if (probe.status === "ok") {
+      const got = await measure(["./survey-js.exe", ...args], { cwd, env, seconds: limits.runSeconds, memory: limits.runMemory });
+      result.jsProbe.run = compareRuns(want, got).status;
+    }
   }
   result.compile = await compile(compiler, entries.entry, "survey.exe", project, cwd);
   if (result.compile.status !== "ok") return;
@@ -697,6 +729,23 @@ export function report(results: ProjectResult[], meta: Record<string, string>): 
   lines.push("## Compiler cost", "", "| Project | Status | Source KiB | Wall s | CPU s | Peak RSS MB | Exe KiB | Stripped KiB |", "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |");
   for (const r of compiles) lines.push(`| ${r.id} | ${r.compile!.status} | ${kib(r.sourceBytes)} | ${fmt(r.compile!.wallS)} | ${fmt(r.compile!.cpuS)} | ${mb(r.compile!.maxRssKb)} | ${kib(r.compile!.exeBytes)} | ${kib(r.compile!.strippedBytes)} |`);
   lines.push("");
+  const probes = results.filter((r) => r.jsProbe);
+  if (probes.length) {
+    lines.push("## TypeScript sources: the same program after `typescript` transpile", "",
+      "Compiling TypeScript's CommonJS output separates TypeScript syntax and resolution from later blockers.", "",
+      "| Project | .ts outcome | Transpiled JS compile | Transpiled JS run | JS diagnostic |", "| --- | --- | --- | --- | --- |");
+    for (const r of probes) lines.push(`| ${r.id} | ${r.outcome} | ${r.jsProbe!.status} | ${r.jsProbe!.run ?? ""} | ${cell(r.jsProbe!.diagnostic)} |`);
+    lines.push("");
+  }
+  const sized = results.filter((r) => r.compile?.sections);
+  if (sized.length) {
+    lines.push("## Executable composition", "", "Sections of at least 64 KiB, and the three largest symbols.", "",
+      "| Project | Sections KiB | Largest symbols KiB |", "| --- | --- | --- |");
+    for (const r of sized) {
+      lines.push(`| ${r.id} | ${Object.entries(r.compile!.sections!).map(([name, bytes]) => `${name} ${kib(bytes)}`).join(", ")} | ${(r.compile!.topSymbols ?? []).slice(0, 3).map(([name, bytes]) => `${cell(name).slice(0, 60)} ${kib(bytes)}`).join(", ")} |`);
+    }
+    lines.push("");
+  }
   const harness = results.filter((r) => r.blockerClass === "harness");
   if (harness.length) {
     lines.push("## Oracle and harness failures", "", ...harness.map((r) => `- ${r.id}: ${cell(r.blocker)}`), "");
