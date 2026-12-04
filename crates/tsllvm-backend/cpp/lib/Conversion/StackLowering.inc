@@ -118,28 +118,10 @@ struct StackLeaveLowering : RtPattern<dyn::StackLeaveOp> {
   }
 };
 
-struct StackCaptureLowering : RtPattern<dyn::StackCaptureOp> {
-  using RtPattern::RtPattern;
-
-  LogicalResult matchAndRewrite(dyn::StackCaptureOp op, OpAdaptor adaptor,
-                                ConversionPatternRewriter &rw) const override {
-    auto loc = op.getLoc();
-    Value skip = adaptor.getSkip();
-    if (!skip)
-      skip = rt.constI64(rw, loc, rt.immediate(TSV_IMM_UNDEFINED));
-    rw.replaceOp(op, rt.call(rw, loc, "tsllvm_rt_stack_capture",
-                             {adaptor.getTarget(), skip}));
-    return success();
-  }
-};
-
 } // namespace
 
 void populateStackPatterns(const TypeConverter &converter,
                            RewritePatternSet &patterns, Runtime &rt) {
-  patterns
-      .add<StackSiteLowering, StackEnterLowering, StackLeaveLowering,
-           StackCaptureLowering, RuntimeCallLowering<dyn::StackFormatFrameOp>,
-           RuntimeCallLowering<dyn::StackActiveSiteOp>>(
-          converter, patterns.getContext(), rt);
+  patterns.add<StackSiteLowering, StackEnterLowering, StackLeaveLowering>(
+      converter, patterns.getContext(), rt);
 }

@@ -26,13 +26,3 @@ func.func @loop(%runs: i1, %identity: !dyn.value) {
 // CHECK-NEXT: llvm.call @tsllvm_rt_stack_leave(%[[FRAME]])
 // CHECK-NEXT: llvm.intr.stackrestore %[[SP]]
 // CHECK-NEXT: llvm.cond_br
-
-func.func @capture(%target: !dyn.value, %skip: !dyn.value) -> !dyn.value {
-  %result = dyn.stack.capture %target through %skip
-  return %result : !dyn.value
-}
-
-// CHECK-LABEL: llvm.func @capture(
-// CHECK-SAME: %[[TARGET:[^:]+]]: i64, %[[SKIP:[^:]+]]: i64)
-// CHECK: %[[RESULT:[^ ]+]] = llvm.call @tsllvm_rt_stack_capture(%[[TARGET]], %[[SKIP]])
-// CHECK-NEXT: llvm.return %[[RESULT]] : i64

@@ -283,7 +283,7 @@ static bool observesArrayFromAsync(mlir::Operation *op) {
 static bool observesStackTrace(mlir::Operation *op) {
   using namespace mlir;
   using namespace tsllvm::dyn;
-  if (isa<StackSiteOp, StackCaptureOp, RealmGlobalOp>(op))
+  if (isa<StackSiteOp, RealmGlobalOp>(op))
     return true;
   if (auto get = dyn_cast<RealmGetOp>(op))
     return get.getName() == "Reflect";
