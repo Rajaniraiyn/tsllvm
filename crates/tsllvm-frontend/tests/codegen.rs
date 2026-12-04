@@ -367,6 +367,23 @@ fn console_calls_only_guard_observable_intrinsics() {
 }
 
 #[test]
+fn dynamic_global_lookups_keep_compiled_builtin_calls() {
+    let source = "const root = Function('return this')();
+        const key = 'JS' + 'ON';
+        console.log(root[key] === JSON, JSON.stringify([1]), Math.max(1, 2));";
+    let module = compile(source).unwrap();
+    assert!(module.contains("dyn.realm.sloppy_receiver"), "{module}");
+    assert!(module.contains("dyn.realm.get \"JSON\""), "{module}");
+    let guarded_calls = module
+        .lines()
+        .filter(|line| line.contains("dyn.intrinsic.call "))
+        .count();
+    assert!(guarded_calls >= 2, "{module}");
+    assert!(module.contains("dyn.intrinsic.pristine"), "{module}");
+    assert!(module.contains("dyn.print("), "{module}");
+}
+
+#[test]
 fn script_and_module_emit_distinct_top_level_receivers() {
     let script = compile("const captured = () => this; captured();").unwrap();
     assert!(script.contains("%receiver = dyn.realm.global"), "{script}");
