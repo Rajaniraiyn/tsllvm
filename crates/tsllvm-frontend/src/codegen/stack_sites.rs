@@ -230,10 +230,14 @@ impl Module<'_, '_> {
         }
     }
 
+    /// Whether function `idx` gets a `.entry` closure wrapper: expressions
+    /// always do, declarations only when some use needs the function value.
+    pub(super) fn has_closure_entry(&self, idx: usize) -> bool {
+        idx != 0 && (!self.fns[idx].declaration || self.closures.materialized.contains(&idx))
+    }
+
     pub(super) fn tracks_function_identity(&self, idx: usize) -> bool {
-        self.tracks_stack_sites
-            && idx != 0
-            && (!self.fns[idx].declaration || self.closures.materialized.contains(&idx))
+        self.tracks_stack_sites && self.has_closure_entry(idx)
     }
 
     pub(super) fn records_constructor_kind(&self, idx: usize) -> bool {
@@ -455,7 +459,7 @@ impl FnGen<'_, '_, '_> {
                 "arith.select {constructing}, {constructor}, {site} : !dyn.stack_pc"
             ));
         }
-        let identity = if self.stack_identity { " as %self" } else { "" };
+        let identity = if self.takes_self { " as %self" } else { "" };
         let receiver = if self.m.passes_stack_receiver(self.idx) {
             Some("%receiver".to_owned())
         } else if self.idx == 0 && self.m.eval_stack().is_some() && !self.strict() {
