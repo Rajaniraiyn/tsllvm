@@ -16,6 +16,7 @@ node = "26.13.1" # conformance oracle; runs scripts/*.ts directly
 "npm:tsrs" = "7.1.0-beta.tsrs6" # optional TypeScript hint provider
 oxlint = { version = "1.95.0", lazy = true }
 actionlint = { version = "1.7.12", lazy = true }
+sccache = { version = "0.20.1", lazy = true } # CI cache for the backend C++ compile
 clang-format = { version = "{{ vars.llvm }}", os = ["linux", "macos"], lazy = true, lazy_bins = ["clang-format"] }
 # LLVM/MLIR and Clang 23 from conda-forge (~1.6 GB). The MLIR prefix also holds
 # llvm-config and FileCheck, which mise can't shim, so native tasks extend the

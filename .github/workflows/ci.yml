@@ -151,7 +151,8 @@ jobs:
           submodules: recursive
       - uses: ./.github/actions/mise
         with:
-          tools: rust node conda:mlir conda:clang-23 clang-format
+          tools: rust node conda:mlir conda:clang-23 clang-format sccache
+      - uses: ./.github/actions/cpp-cache
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: clippy
@@ -169,7 +170,8 @@ jobs:
           submodules: recursive
       - uses: ./.github/actions/mise
         with:
-          tools: rust node conda:mlir conda:clang-23 clang-format
+          tools: rust node conda:mlir conda:clang-23 clang-format sccache
+      - uses: ./.github/actions/cpp-cache
       - run: mise -E cross bootstrap packages apply --update --yes
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:

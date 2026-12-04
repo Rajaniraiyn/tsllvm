@@ -521,3 +521,26 @@ specifiers = ["1.100.1"]
 [tools.rust.options]
 components = "clippy,rustfmt"
 targets = "aarch64-unknown-linux-gnu,x86_64-unknown-linux-musl"
+
+[[tools.sccache]]
+version = "0.20.1"
+backend = "aqua:mozilla/sccache"
+specifiers = ["0.20.1"]
+
+[tools.sccache."platforms.linux-arm64"]
+checksum = "sha256:505324daad5fcbb1a3cab5d57d26ef42baf4d10b236df7de93a008196f1f2230"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-aarch64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/788075355"
+
+[tools.sccache."platforms.linux-x64"]
+checksum = "sha256:c9f6c5a3ae84d9da0956b28c357a365827bda33f3383647fc0b67484c74a5ea9"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-x86_64-unknown-linux-musl.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/788078671"
+
+[tools.sccache."platforms.macos-arm64"]
+checksum = "sha256:d2658c9a24bab25a24fdc1917cb5b614b7c20a4ce8f363e5303d37b7e699d5ec"
+checksum_source = "mise-versions"
+url = "https://github.com/mozilla/sccache/releases/download/v0.20.1/sccache-v0.20.1-aarch64-apple-darwin.tar.gz"
+url_api = "https://api.github.com/repos/mozilla/sccache/releases/assets/788075078"

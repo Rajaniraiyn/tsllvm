@@ -1,0 +1,21 @@
+name: Cache backend C++ objects
+description: >-
+  Restore the sccache directory and compile the backend C++ through it, so a
+  build reruns only translation units whose preprocessed input changed. Install
+  the sccache tool first. build-compiler.yml saves the directory.
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ runner.temp }}/sccache
+        key: sccache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock') }}-${{ github.run_id }}
+        restore-keys: sccache-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock') }}-
+    - shell: bash
+      run: |
+        {
+          echo "CXX=sccache c++"
+          echo "SCCACHE_DIR=$RUNNER_TEMP/sccache"
+          echo "SCCACHE_CACHE_SIZE=1G"
+          echo "SCCACHE_IDLE_TIMEOUT=0"
+        } >> "$GITHUB_ENV"
