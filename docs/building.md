@@ -583,8 +583,15 @@ compilation.
 
 Hints are off by default. Set `TSLLVM_HINTS=ast` to use explicit annotations
 without starting the checker. A missing or failed checker leaves AST
-predictions available on TypeScript inputs. `TSLLVM_HINTS=lie` forces numeric predictions at eligible sites,
-including untyped and nonnumeric operands. The subtraction specialization
+predictions available on TypeScript inputs. `TSLLVM_HINTS=lie` applies the
+lie generator of every hint family. `TSLLVM_HINTS=lie:<family>` applies one,
+so a regression points at its family: `scalar` predicts Number at every
+eligible site, including untyped and nonnumeric operands; `property` predicts
+an impossible slot; `element` predicts an impossible element kind; `enum`
+predicts the other category (String for a numeric enum). A new family must
+register a lie generator in `crates/tsllvm-frontend/src/hints.rs`, or a unit
+test fails. `node scripts/difftest.ts --hints lie:<family>` checks one family's
+output against Node. The subtraction specialization
 checks the representation of both operands and calls the generic operation
 on a guard miss. `mise run bench -- --filter hinted-subtraction.js` compares
 the guarded and generic paths in both value encodings and checks their output

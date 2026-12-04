@@ -5,7 +5,7 @@
 // report the same error class. Fixtures with a compare-stderr header also
 // compare raw stderr. A timeout on either side is a failure.
 //
-// usage: node scripts/difftest.ts [--shard I/N] [--opt N] [--hints off|on|lie|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
+// usage: node scripts/difftest.ts [--shard I/N] [--opt N] [--hints off|on|lie|lie:<family>|all] [--value-encoding nanbox|jsc] [--tsllvm PATH] [--node PATH] [FILE...]
 
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -29,8 +29,8 @@ const { values: opts, positionals } = parseArgs({
     timeout: { type: "string", default: "30" },
   },
 });
-if (!["off", "on", "lie", "all"].includes(opts.hints!))
-  throw new Error("--hints must be off, on, lie, or all");
+if (!/^(?:off|on|lie(?::\w+)?|all)$/.test(opts.hints!))
+  throw new Error("--hints must be off, on, lie, lie:<family>, or all");
 const hintModes = opts.hints === "all" ? ["off", "on", "lie"] : [opts.hints!];
 const encoding = opts["value-encoding"];
 const codegen = encoding === undefined ? [] : ["-C", `value-encoding=${encoding}`];
