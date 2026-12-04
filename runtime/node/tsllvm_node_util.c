@@ -30,49 +30,6 @@ NODE_UTIL_NATIVE(format) {
   return node_util_finish_text(&line);
 }
 
-static unsigned node_inspect_number(tsv input, unsigned fallback) {
-  if (input == TSV_NULL)
-    return UINT32_MAX;
-  if (!is_num(input))
-    return fallback;
-  double number = to_d(input);
-  return number >= UINT32_MAX ? UINT32_MAX
-         : number >= 0        ? (unsigned)number
-                              : fallback;
-}
-
-static bool node_inspection_options(tsv value, tsv legacy_depth,
-                                    tsinspect_options *options, bool *custom) {
-  *options =
-      (tsinspect_options){.depth_limit = 2, .compact = 3, .break_length = 80};
-  *custom = true;
-  if (value == TSV_TRUE || value == TSV_FALSE) {
-    options->show_hidden = value == TSV_TRUE;
-    options->depth_limit = node_inspect_number(legacy_depth, 2);
-    return true;
-  }
-  if (!is_object(value))
-    return true;
-  static const char *const keys[] = {"depth",       "compact",
-                                     "breakLength", "showHidden",
-                                     "showProxy",   "customInspect"};
-  tsv values[6];
-  for (unsigned i = 0; i < 6; ++i) {
-    values[i] = get_property(value, ascii(keys[i]));
-    if (values[i] == TSV_EXCEPTION)
-      return false;
-  }
-  options->depth_limit = node_inspect_number(values[0], options->depth_limit);
-  options->compact = values[1] == TSV_FALSE
-                         ? 0
-                         : node_inspect_number(values[1], options->compact);
-  options->break_length = node_inspect_number(values[2], options->break_length);
-  options->show_hidden = truthy(values[3]);
-  options->show_proxy = truthy(values[4]);
-  *custom = values[5] == TSV_UNDEFINED || truthy(values[5]);
-  return true;
-}
-
 NODE_UTIL_NATIVE(inspect) {
   tsv value = array_argument(args, n, 0);
   tsv options_arg = array_argument(args, n, 1);
@@ -98,21 +55,7 @@ NODE_UTIL_NATIVE(inspect) {
     }
   }
   CONSOLE_LINE(line);
-  if (is_proxy(value) || is_plain_object(value) ||
-      (is_function(value) && as_function(value)->class)) {
-    inspect_object(&line, value, &options, NULL, 0);
-  } else if (is_function(value)) {
-    put_inspect_function(&line, as_function(value), options.show_hidden);
-  } else if (is_error(value)) {
-    tsv stack = get_property(value, ascii("stack"));
-    tsstr *text = is_str(stack)            ? as_str(stack)
-                  : stack == TSV_EXCEPTION ? NULL
-                                           : to_string(value);
-    if (text)
-      put_str(&line, text);
-  } else {
-    put_inspect(&line, value);
-  }
+  put_inspect_value(&line, value, &options);
   return node_util_finish_text(&line);
 }
 

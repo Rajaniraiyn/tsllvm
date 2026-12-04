@@ -224,6 +224,38 @@ static void put_inspect(console_line *line, tsv v) {
     put_str(line, to_string(v));
 }
 
+// util.inspect's formatting of one value once options are parsed and any
+// custom inspection hook has run.
+static void put_inspect_value(console_line *line, tsv value,
+                              tsinspect_options *options) {
+  if (is_proxy(value) || is_plain_object(value) ||
+      (is_function(value) && as_function(value)->class)) {
+    inspect_object(line, value, options, NULL, 0);
+  } else if (is_function(value)) {
+    put_inspect_function(line, as_function(value), options->show_hidden);
+  } else if (is_error(value)) {
+    tsv stack = get_property(value, ascii("stack"));
+    tsstr *text = is_str(stack)            ? as_str(stack)
+                  : stack == TSV_EXCEPTION ? NULL
+                                           : to_string(value);
+    if (text)
+      put_str(line, text);
+  } else {
+    put_inspect(line, value);
+  }
+}
+
+// console.dir(value, options) writes util.inspect(value, {customInspect:
+// false, ...options}). Only an object spreads options.
+static void format_console_dir(console_line *line, const tsv *args,
+                               size_t count) {
+  tsv given = count > 1 && is_object(args[1]) ? args[1] : TSV_UNDEFINED;
+  tsinspect_options options;
+  bool custom;
+  if (node_inspection_options(given, TSV_UNDEFINED, &options, &custom))
+    put_inspect_value(line, count ? args[0] : TSV_UNDEFINED, &options);
+}
+
 /// JSON.stringify for primitives (QuoteJSONString for strings).
 static void put_json(console_line *line, tsv v) {
   if (is_bigint(v)) {
@@ -417,7 +449,9 @@ static void format_args(console_line *line, const tsv *args, size_t count,
 
 static void format_console(console_line *line, enum ts_console_method method,
                            const tsv *args, size_t count) {
-  if (method != TS_CONSOLE_ASSERT) {
+  if (method == TS_CONSOLE_DIR) {
+    format_console_dir(line, args, count);
+  } else if (method != TS_CONSOLE_ASSERT) {
     format_args(line, args, count, NULL);
   } else if (count > 1 && is_str(args[1])) {
     format_args(line, args + 1, count - 1, "Assertion failed:");
