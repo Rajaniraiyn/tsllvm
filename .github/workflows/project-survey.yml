@@ -1,0 +1,106 @@
+name: Project survey
+
+# Real-project readiness survey (scripts/project-survey.ts). Not part of required
+# CI: run it by hand, or label a pull request `ci:survey`.
+on:
+  workflow_dispatch:
+    inputs:
+      projects:
+        description: Space-separated project ids (default all)
+        type: string
+        default: ''
+  pull_request:
+    types: [labeled, synchronize]
+
+concurrency:
+  group: project-survey-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci:survey') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'ci:survey'))
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "Running the project survey"
+
+  compiler:
+    needs: gate
+    uses: ./.github/workflows/build-compiler.yml
+
+  intl-provider:
+    needs: gate
+    uses: ./.github/workflows/build-intl-provider.yml
+
+  survey:
+    needs: [compiler, intl-provider]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/use-compiler
+      - name: Install the pinned Intl provider
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: intl-provider
+          path: target/ci
+      - uses: ./.github/actions/mise
+        with:
+          tools: node
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/project-survey
+          key: project-survey-${{ hashFiles('conformance/project-survey/lock.json') }}
+      - name: Survey shard
+        env:
+          SHARD: ${{ matrix.shard }}/8
+          PROJECTS: ${{ inputs.projects }}
+        run: |
+          ulimit -c 0
+          test -x /usr/bin/time || sudo apt-get install -y --no-install-recommends time
+          args=()
+          for id in $PROJECTS; do args+=(--project "$id"); done
+          if [[ ${#args[@]} -gt 0 && "$SHARD" != 1/8 ]]; then exit 0; fi
+          node scripts/project-survey.ts --shard "$SHARD" --out out/project-survey "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: project-survey-shard-${{ matrix.shard }}
+          path: out/project-survey
+          if-no-files-found: ignore
+
+  report:
+    needs: survey
+    if: ${{ !cancelled() && needs.survey.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/mise
+        with:
+          tools: node
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: project-survey-shard-*
+          path: out/shards
+      - name: Merge the shard reports
+        env:
+          SURVEY_RUNNER: ubuntu-24.04 GitHub-hosted (4 vCPU, 16 GB)
+          SURVEY_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node scripts/project-survey.ts --report out/shards --out out/project-survey
+          cat out/project-survey/project-survey.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: project-survey
+          path: out/project-survey
+          if-no-files-found: error

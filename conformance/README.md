@@ -29,3 +29,18 @@ reflects their correctness checks without wall-clock scores.
 passing or if a PR removes an entry. Run `mise run corpus -- --update-baseline`
 to record newly passing programs after a full run. Other native outcomes
 are reported for prioritization. Oracle failures fail the run.
+
+## Real-project survey
+
+`project-survey/` pins 45 real projects for the readiness survey in
+[`research/project-survey.md`](../research/project-survey.md): npm packages with
+their full dependency trees and TypeScript projects from GitHub, each with a
+driver under `project-survey/drivers/`. `lock.json` records every tarball and
+file with its URL, SHA-256 and license; `node scripts/project-survey-lock.ts`
+regenerates it from [`scripts/project-survey-manifest.ts`](../scripts/project-survey-manifest.ts)
+with npm and without install scripts. The survey runs only in GitHub Actions
+(`.github/workflows/project-survey.yml`, by hand or with the `ci:survey` PR
+label) because it compiles and runs large programs; each process runs in its
+own memory-capped systemd scope with a timeout. The report is the
+`project-survey` artifact and the job summary. It is not part of required CI and
+has no baseline.

@@ -1,0 +1,10 @@
+const createDebug = require("debug");
+const log = createDebug("app:main");
+const db = log.extend("db");
+const other = createDebug("other");
+log("starting %s with %d items %o", "survey", 3, { a: 1 });
+db("query %j", { sql: "select 1" });
+other("hidden");
+console.log(log.enabled, db.enabled, other.enabled, db.namespace);
+createDebug.disable();
+console.log(log.enabled);

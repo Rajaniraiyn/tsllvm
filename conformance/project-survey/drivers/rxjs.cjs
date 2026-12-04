@@ -1,0 +1,11 @@
+const { from, of, range, Subject, BehaviorSubject, merge, timer } = require("rxjs");
+const { map, filter, scan, take, reduce, mergeMap, distinctUntilChanged, bufferCount, catchError } = require("rxjs/operators");
+range(1, 10).pipe(filter((x) => x % 2), map((x) => x * x), scan((a, b) => a + b, 0)).subscribe((v) => console.log("scan", v));
+from([1, 1, 2, 2, 3]).pipe(distinctUntilChanged(), bufferCount(2)).subscribe((v) => console.log("buf", v));
+of(1, 2, 3).pipe(mergeMap((x) => of(x, x * 10)), reduce((a, b) => a + b)).subscribe((v) => console.log("sum", v));
+const s = new Subject();
+const b = new BehaviorSubject(0);
+merge(s, b).pipe(take(4)).subscribe({ next: (v) => console.log("merged", v), complete: () => console.log("done") });
+s.next("a"); b.next(1); s.next("b");
+of(1).pipe(map(() => { throw new Error("boom"); }), catchError((e) => of(e.message))).subscribe((v) => console.log(v));
+timer(5).subscribe(() => console.log("timer"));
