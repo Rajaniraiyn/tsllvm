@@ -82,6 +82,7 @@ static std::optional<bool> decimalParserDemand(mlir::Operation *op) {
 struct TemporalLinkDemand {
   bool required = false;
   bool named = false;
+  bool instant = false;
 };
 
 static bool isNonRealmTest262HostMethod(tsllvm::dyn::ObjectGetOp get) {
@@ -133,6 +134,20 @@ static bool observesObjectReflection(mlir::Value object) {
   });
 }
 
+static bool observesTemporalInstant(mlir::Value value) {
+  using namespace mlir;
+  using namespace tsllvm::dyn;
+  return lookupValueHasUse(value, [](OpOperand &use) {
+    auto get = dyn_cast<ObjectGetOp>(use.getOwner());
+    if (!get || use.getOperandNumber() != 0)
+      return true;
+    auto key = unwrapLookupKey(get.getRight()).getDefiningOp<StringOp>();
+    // Duration is an own data property. Any other lookup could reach an
+    // inherited accessor with the namespace as its receiver.
+    return !key || key.getValue() != "Duration";
+  });
+}
+
 static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
                                                     bool closedWorld) {
   using namespace mlir;
@@ -142,6 +157,7 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
   bool receiverEscapes = false;
   bool observesReceiverProperties = false;
   bool named = false;
+  bool instant = false;
   auto observeKey = [&](Value receiver, Value value) {
     auto key = unwrapLookupKey(value).getDefiningOp<StringOp>();
     auto name = key ? key.getValue() : llvm::StringRef{};
@@ -191,6 +207,8 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
         break;
       }
     }
+    if (name == "Temporal")
+      instant |= !lookup || observesTemporalInstant(lookup);
     named |= name == "Temporal";
     observesReceiverProperties |=
         (name == "Object" && (!lookup || observesObjectReflection(lookup))) ||
@@ -204,17 +222,18 @@ static TemporalLinkDemand collectTemporalLinkDemand(mlir::ModuleOp module,
       receiverEscapes |=
           observeRealmBindings(op, bindings, /*allowNamedUses=*/true)
               .wasInterrupted();
-    else if (!opaque && (isa<RealmGetOp, RealmGlobalOp, func::FuncOp>(op) ||
-                         isa<LLVM::LLVMDialect>(op->getDialect())))
+    else if (!opaque && !(name == "Temporal" && isa<RealmGetOp>(op)) &&
+             (isa<RealmGetOp, RealmGlobalOp, func::FuncOp>(op) ||
+              isa<LLVM::LLVMDialect>(op->getDialect())))
       opaque = observeRealmBindings(op, bindings, /*allowNamedUses=*/true)
                    .wasInterrupted();
-    return named ? WalkResult::interrupt() : WalkResult::advance();
   });
   // Passing a possible realm receiver through closed program code only exposes
   // Temporal if the program can look up its name or inspect property names.
-  return {opaque || named || bindings[TSLLVM_REALM_Temporal] != 0 ||
-              (receiverEscapes && observesReceiverProperties),
-          named};
+  const bool indirect = opaque ||
+                        (receiverEscapes && observesReceiverProperties) ||
+                        bindings[TSLLVM_REALM_Temporal] != 0;
+  return {named || indirect, named, instant || indirect};
 }
 
 static bool intrinsicNeedsNativeDispatch(uint64_t id) {

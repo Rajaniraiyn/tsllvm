@@ -19,6 +19,7 @@ try {
     "--directory",
     source,
     "third_party/patches/temporal/0001-capi-duration-features.patch",
+    "third_party/patches/temporal/0002-capi-fixed-offset-instant.patch",
   ], { stdio: "inherit" });
   const launcher = join(work, "provider");
   cpSync("third_party/temporal-provider", launcher, { recursive: true });

@@ -1,5 +1,9 @@
 #ifdef TSLLVM_WITH_TEMPORAL
+// clang-format off
+#include "tsllvm_temporal_options.c"
 #include "tsllvm_temporal_duration.c"
+#include "tsllvm_temporal_instant.c"
+// clang-format on
 
 static tsv temporal_namespace(void) {
   if (REALM_STATE(temporal_namespace))
@@ -11,6 +15,11 @@ static tsv temporal_namespace(void) {
   init_temporal_duration();
   define(object, ascii("Duration"), REALM_STATE(temporal_duration_constructor),
          WRITABLE | CONFIGURABLE);
+  if (RT_LINKED(TSLLVM_LINK_TEMPORAL_INSTANT)) {
+    init_temporal_instant();
+    define(object, ascii("Instant"), REALM_STATE(temporal_instant_constructor),
+           WRITABLE | CONFIGURABLE);
+  }
   REALM_STATE(temporal_namespace) = value;
   return value;
 }
