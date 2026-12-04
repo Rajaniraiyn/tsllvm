@@ -2,6 +2,8 @@
 // RUN: TSLLVM_HINTS=ast %tsllvm build %e2e/tooling/hinted-array-elements.ts --emit=mlir-llvm -o - | FileCheck %s --check-prefix=NATIVE
 // RUN: TSLLVM_HINTS=ast %tsllvm build %e2e/tooling/hinted-array-elements.ts --emit=mlir-llvm -o - -C value-encoding=jsc | FileCheck %s --check-prefix=NATIVE
 // RUN: TSLLVM_HINTS=lie %tsllvm build %e2e/tooling/hinted-array-elements.ts --emit=dyn -o - | FileCheck %s --check-prefix=LIE
+// RUN: TSLLVM_HINTS=lie:element %tsllvm build %e2e/tooling/hinted-array-elements.ts --emit=dyn -o - | FileCheck %s --check-prefix=LIE
+// RUN: TSLLVM_HINTS=lie:scalar %tsllvm build %e2e/tooling/hinted-array-elements.ts --emit=dyn -o - | FileCheck %s --check-prefix=OFF --implicit-check-not=hinted_elements
 // RUN: TSLLVM_HINTS=off %tsllvm build %e2e/tooling/hinted-array-elements.ts --emit=dyn -o - | FileCheck %s --check-prefix=OFF --implicit-check-not=hinted_elements
 
 // DYN-LABEL: func.func @tsjs_main

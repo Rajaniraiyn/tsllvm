@@ -9,8 +9,27 @@ use oxc_syntax::{scope::ScopeFlags, symbol::SymbolId};
 use super::{Hint, enums::EnumHints};
 
 pub(super) fn collect(program: &Program<'_>, scoping: &Scoping, table: &mut HashMap<Span, Hint>) {
+    collect_with(program, scoping, EnumHints::collect(program), table);
+}
+
+/// Sites whose annotation predicts a hint only through an enum type.
+pub(super) fn enum_sites(program: &Program<'_>, scoping: &Scoping) -> HashMap<Span, Hint> {
+    let mut sites = HashMap::new();
+    collect(program, scoping, &mut sites);
+    let mut plain = HashMap::new();
+    collect_with(program, scoping, EnumHints::default(), &mut plain);
+    sites.retain(|span, hint| plain.get(span) != Some(hint));
+    sites
+}
+
+fn collect_with(
+    program: &Program<'_>,
+    scoping: &Scoping,
+    enums: EnumHints,
+    table: &mut HashMap<Span, Hint>,
+) {
     let mut annotations = Annotations {
-        enums: EnumHints::collect(program),
+        enums,
         scoping,
         bindings: HashMap::new(),
         returns: HashMap::new(),
