@@ -70,7 +70,13 @@ static tsv temporal_date_take(PlainDate *date) {
   return temporal_date_new(REALM_STATE(temporal_plain_date_prototype), fields);
 }
 
+// With allow_date_string this is ToTemporalCalendarIdentifier: a Temporal
+// object with a calendar supplies its own. PlainDate is the only such type
+// linked so far, and its calendar is always ISO. Without it, only a calendar
+// identifier string is accepted, as the PlainDate constructor requires.
 static bool temporal_iso_calendar(tsv input, bool allow_date_string) {
+  if (allow_date_string && temporal_plain_date(input))
+    return true;
   if (!is_str(input)) {
     type_error("Expected a calendar identifier");
     return false;
@@ -317,7 +323,7 @@ DATE_NATIVE(with_calendar) {
     return TSV_EXCEPTION;
   temporal_iso_date fields = date->date;
   tsv input = tsllvm_rt_arg(args, count, 0);
-  if (!temporal_plain_date(input) && !temporal_iso_calendar(input, true))
+  if (!temporal_iso_calendar(input, true))
     return TSV_EXCEPTION;
   return temporal_date_new(REALM_STATE(temporal_plain_date_prototype), fields);
 }
