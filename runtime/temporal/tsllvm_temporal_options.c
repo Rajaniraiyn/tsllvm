@@ -2,6 +2,19 @@
 #include "DifferenceSettings.h"
 #include "RoundingOptions.h"
 #include "ToStringRoundingOptions.h"
+#include "diplomat_runtime.h"
+
+// Converts and frees a provider's ASCII output buffer. When the provider call
+// failed (ok is false), raises a RangeError with the message instead.
+static tsv temporal_write_string(DiplomatWrite *write, bool ok,
+                                 const char *message) {
+  tsv value =
+      ok ? from_str(str_from_ascii(diplomat_buffer_write_get_bytes(write),
+                                   diplomat_buffer_write_len(write)))
+         : range_error(message);
+  diplomat_buffer_write_destroy(write);
+  return value;
+}
 
 static bool temporal_fractional_digits(tsv options, const char *service,
                                        Precision *precision) {

@@ -536,10 +536,7 @@ static tsv temporal_date_string(tsv receiver, tsv options) {
   temporal_rs_PlainDate_to_ixdtf_string(native_date, (DisplayCalendar)display,
                                         write);
   temporal_rs_PlainDate_destroy(native_date);
-  tsv value = from_str(str_from_ascii(diplomat_buffer_write_get_bytes(write),
-                                      diplomat_buffer_write_len(write)));
-  diplomat_buffer_write_destroy(write);
-  return value;
+  return temporal_write_string(write, true, NULL);
 }
 
 DATE_NATIVE(to_string) {
