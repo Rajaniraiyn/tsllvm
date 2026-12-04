@@ -681,6 +681,12 @@ references, computed access and escaped namespaces. Literal Duration-only
 access can omit Instant. UTC and fixed-offset Instant formatting use the
 same provider without a zone-data resource.
 
+PlainTime keeps six time fields inline. It shares Duration conversion,
+difference and rounding option reads with Instant and uses its own link
+feature. The C adapter reads JavaScript fields before applying overflow,
+so arbitrarily large Numbers can be constrained without wrapping at the
+narrower C ABI.
+
 Named time zones use the Node ICU bundle's `zoneinfo64.res` through
 `ZoneInfo64TzdbProvider`. Keep the zone resource independent of the Duration
 slice. The source and version are shared with Date and Intl.

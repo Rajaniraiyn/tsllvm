@@ -25,6 +25,7 @@ const probes = [
   ["private field loop", "objects/private-field-link.js", 524_288],
   ["Temporal.Duration", "temporal/size.js", 655_360],
   ["Temporal.Instant", "temporal/instant-size.js", 786_432],
+  ["Temporal.PlainTime", "temporal/plain-time-size.js", 786_432],
 ] as const;
 const work = await mkdtemp(join(tmpdir(), "tsllvm-size-"));
 const rows: { name: string; bytes: number | undefined; limit: number }[] = [];
