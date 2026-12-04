@@ -31,6 +31,7 @@
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/raw_ostream.h"
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -232,10 +233,20 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
   struct Copies {
     unsigned hot = 0, cold = 0;
     std::string blocker;
+    bool constant = false; // a hot copy's arguments are all constants
+  };
+  auto allConstant = [](const llvm::CallBase &call) {
+    return call.arg_size() &&
+           llvm::all_of(call.args(), [](const llvm::Use &arg) {
+             return llvm::isa<llvm::Constant>(arg.get());
+           });
   };
   std::vector<Copies> copies(state->sites.size());
   std::map<std::string, unsigned> residual; // callee -> hot residual calls
   std::map<std::string, std::string> residualMemory;
+  // Calls that may write memory inside loops of program code: what LICM and
+  // GVN must assume clobbers every load in the loop (#1068).
+  std::map<std::string, unsigned> loopClobbers;
   // Calls a pass rebuilt without the site tag, by callee name. Dead-argument
   // elimination and argument promotion replace every call to a function whose
   // signature they change, keeping its name; those sites still exist. A
@@ -306,8 +317,10 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
           ++c.cold;
         } else {
           ++c.hot;
-          if (c.blocker.empty())
+          if (c.blocker.empty()) {
             c.blocker = blockerOf(*call, fn);
+            c.constant = allConstant(*call);
+          }
         }
         continue;
       }
@@ -316,6 +329,9 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
       const llvm::Function *callee = calleeOf(*call);
       if (callee && callee->isIntrinsic())
         continue;
+      if (call->mayWriteToMemory() && !cold(inst.getParent()) &&
+          li->getLoopFor(inst.getParent()))
+        ++loopClobbers[callee ? callee->getName().str() : "(indirect)"];
       if (inst.getMetadata(runtimeKind)) {
         if (!cold(inst.getParent())) {
           std::string name = callee ? callee->getName().str() : "(indirect)";
@@ -330,6 +346,7 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
         else {
           c.hot = 1;
           c.blocker = blockerOf(*call, fn);
+          c.constant = allConstant(*call);
         }
         retagged[callee->getName().str()].push_back(std::move(c));
       } else {
@@ -340,6 +357,7 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
 
   struct Entry {
     unsigned sites = 0, inlined = 0, removed = 0, cold = 0, general = 0;
+    unsigned constant = 0; // general sites whose arguments are all constants
     bool body = false;
     unsigned size = 0;
     std::map<std::string, unsigned> blockers;
@@ -367,6 +385,8 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
     }
     if (c.hot) {
       ++e.general;
+      if (c.constant)
+        ++e.constant;
       ++totals[3];
       ++e.blockers[c.blocker];
       ++blockerTotals[c.blocker];
@@ -405,6 +425,7 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
           json.attribute("removed", e.removed);
           json.attribute("cold", e.cold);
           json.attribute("general", e.general);
+          json.attribute("constantArgs", e.constant);
           json.attribute("body", e.body);
           json.attribute("size", e.size);
           if (const llvm::Function *fn = mod.getFunction(name)) {
@@ -427,6 +448,32 @@ void SpecializationCensus::report(llvm::Module &mod, llvm::raw_ostream &os) {
           auto memory = residualMemory.find(name);
           if (memory != residualMemory.end())
             json.attribute("memory", memory->second);
+        });
+    });
+    json.attributeArray("loopClobbers", [&] {
+      for (auto &[name, count] : loopClobbers)
+        json.object([&] {
+          json.attribute("callee", name);
+          json.attribute("calls", count);
+          const llvm::Function *fn = mod.getFunction(name);
+          if (!fn)
+            return;
+          json.attribute("memory", memoryClass(*fn));
+          // What a body calls that LLVM cannot see through: why its inferred
+          // effects are "any".
+          std::set<std::string> opaque;
+          for (const llvm::Instruction &inst : llvm::instructions(*fn))
+            if (auto *call = llvm::dyn_cast<llvm::CallBase>(&inst)) {
+              const llvm::Function *target = calleeOf(*call);
+              if (!target)
+                opaque.insert("(indirect)");
+              else if (target->isDeclaration() && !target->isIntrinsic())
+                opaque.insert(target->getName().str());
+            }
+          json.attributeArray("opaque", [&] {
+            for (const std::string &name : opaque)
+              json.value(name);
+          });
         });
     });
     json.attributeObject("remarks", [&] {

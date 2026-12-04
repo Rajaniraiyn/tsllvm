@@ -5,8 +5,9 @@
 // runtime is linked and reports what the O2 pipeline did to each site.
 // CHECK: tsllvm specialization {"programFunctions":{{[0-9]+}},"sites":{{[0-9]+}},"inlined":{{[0-9]+}},"removed":{{[0-9]+}},"cold":{{[0-9]+}},"general":{{[0-9]+}},"untaggedCalls":{{[0-9]+}},"blockers":{
 // CHECK-SAME: "entries":[
-// CHECK-SAME: {"callee":"tsllvm_rt_check_init","sites":8,"inlined":8,"removed":0,"cold":0,"general":0,"body":true,
+// CHECK-SAME: {"callee":"tsllvm_rt_check_init","sites":8,"inlined":8,"removed":0,"cold":0,"general":0,"constantArgs":0,"body":true,
 // CHECK-SAME: "residual":[
+// CHECK-SAME: "loopClobbers":[
 // CHECK-SAME: "remarks":{
 // CHECK-SAME: "inline":{"passed":
 
