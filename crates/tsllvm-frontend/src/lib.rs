@@ -88,23 +88,14 @@ pub fn check(path: &Path, source: &str, mode: ParseMode) -> ParseOutcome {
     }
 }
 
-/// 1-based line and column (in UTF-8 bytes) of a byte offset.
-pub fn line_col(source: &str, offset: u32) -> (usize, usize) {
-    LineIndex::new(source).location((offset as usize).min(source.len()))
-}
-
 /// Compile a source file to `dyn` dialect MLIR text. Errors are rendered as
 /// `path:line:col: error[CODE]: message` followed by a source excerpt.
 pub fn compile_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
     compile_to_mlir_impl(path, source, source_type(path, false), false, None)
 }
 
-/// Compile a disk-backed input, using the optional checker requested by TSLLVM_HINTS.
-pub fn compile_file_to_mlir(path: &Path, source: &str) -> Result<String, Vec<String>> {
-    compile(path, source, &[], false)
-}
-
 /// Link a disk-backed entry with its imports and lower the module graph.
+/// TSLLVM_HINTS selects the optional type hints.
 pub fn compile(
     path: &Path,
     text: &str,
