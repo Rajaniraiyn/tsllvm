@@ -6,17 +6,13 @@ static bool isAllocatingHeapOp(Operation &op) {
       op);
 }
 
-// Garbage also comes from runtime allocation without an allocating dyn op:
-// unknown callees and string building. A direct call allocates if its
-// callee does. Other operations are not polled for, so programs that never
-// allocate keep no collector code.
+// Garbage also comes from runtime allocation behind calls to unknown
+// callees. A direct call allocates if its callee does. Operators are not
+// counted: their operands are usually numbers, and polling for them would
+// link the collector into programs that never allocate managed storage.
 static bool allocatesLocally(Operation &op) {
   if (isAllocatingHeapOp(op) || isa<dyn::InvokeOp, dyn::ConstructOp>(op))
     return true;
-  if (auto binary = dyn_cast<dyn::BinaryOp>(op))
-    return binary.getKind() == dyn::BinaryKind::Add;
-  if (auto unary = dyn_cast<dyn::UnaryOp>(op))
-    return unary.getKind() == dyn::UnaryKind::Tostring;
   return isa<CallOpInterface>(op) && !isa<func::CallOp>(op);
 }
 

@@ -135,8 +135,9 @@ The generated program entry can poll at an allocating natural loop header.
 The compiler also polls at allocating function entries and loop headers
 when it sees every incoming call and can publish the caller's live roots
 across each call. A loop or function allocates if it contains an
-allocating operation, a call to an unknown callee, string concatenation or
-conversion, or a direct call to a function that allocates. Module bodies
+allocating operation, a call to an unknown callee, or a direct call to a
+function that allocates. A loop that only concatenates strings, with no
+call, still does not poll. Module bodies
 and their generated loaders are closed, so a loop in module code can poll.
 A per-iteration binding cell carried by a loop block argument is published
 as a raw root. Coverage must hold transitively through the call graph.
