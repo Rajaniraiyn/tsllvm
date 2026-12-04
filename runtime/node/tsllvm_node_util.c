@@ -100,7 +100,8 @@ NODE_UTIL_NATIVE(inspect) {
   CONSOLE_LINE(line);
   if (is_proxy(value) || is_plain_object(value) ||
       (is_function(value) && as_function(value)->class) ||
-      (RT_LINKED(TSLLVM_LINK_STACKS) && is_error(value))) {
+      (RT_LINKED(TSLLVM_LINK_STACKS) && is_error(value)) ||
+      inspect_plain_function(value)) {
     inspect_object(&line, value, &options, NULL, 0);
   } else if (is_function(value)) {
     put_inspect_function(&line, as_function(value), options.show_hidden);

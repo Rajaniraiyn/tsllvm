@@ -465,6 +465,27 @@ typedef struct {
   bool remaining;
 } tsinspect_entry;
 
+// Node v26.13.1 getFunctionBase for a function that inherits
+// Function.prototype directly.
+static void put_function_base(console_line *line, tsv value, tsstr *label) {
+  tsv name = get_property(value, key_name());
+  tsstr *text = NULL;
+  if (name == TSV_EXCEPTION)
+    take_pending_exception();
+  else if (!is_str(name) || as_str(name)->len)
+    text = is_str(name) ? as_str(name) : to_string(name);
+  if (!text && pending_exception != TSV_HOLE)
+    return;
+  put_cstr(line, text ? "[Function: " : "[Function (anonymous)");
+  if (text)
+    put_str(line, text);
+  put_unit(line, ']');
+  if (!label || !str_eq(label, ascii("Function"))) {
+    put_unit(line, ' ');
+    put_str(line, label ? label : ascii("Object"));
+  }
+}
+
 static tsinspect_entry *inspect_entries(tsobject *obj, bool hidden,
                                         uint32_t *count) {
   uint32_t keys_count;
@@ -757,7 +778,8 @@ static void inspect_child(console_line *line, tsv child,
   if (is_proxy(child) || is_plain_object(child) ||
       (RT_LINKED(TSLLVM_LINK_STACKS) && options->error_stacks &&
        is_error(child)) ||
-      (is_function(child) && as_function(child)->class)) {
+      (is_function(child) && as_function(child)->class) ||
+      inspect_plain_function(child)) {
     unsigned child_depth =
         inspect_object(line, child, options, frame, depth + 1);
     if (child_depth > *max_depth)
@@ -989,6 +1011,9 @@ static unsigned inspect_object(console_line *line, tsv value,
   tsinspect_frame frame = {parent, value, 0};
   tsobject *obj = as_object(value);
   bool class = is_function(value) && as_function(value)->class;
+  bool function = inspect_plain_function(value);
+  if (function)
+    init_function(value);
   bool error_stack =
       RT_LINKED(TSLLVM_LINK_STACKS) && options->error_stacks && is_error(value);
   bool typed = is_typed_array(obj);
@@ -1069,6 +1094,8 @@ static unsigned inspect_object(console_line *line, tsv value,
                       &frame, indent);
   } else if (class) {
     put_class_label(line, value);
+  } else if (function) {
+    put_function_base(line, value, label);
   } else if (typed || data_view || buffer) {
     const char *name = typed       ? typed_array_name((tsview *)obj)
                        : data_view ? "DataView"
@@ -1160,6 +1187,19 @@ static unsigned inspect_object(console_line *line, tsv value,
       put_unit(line, ']');
     return depth - 1;
   }
+  if (function && depth > options->depth_limit) {
+    // Node prints the base when no keys remain and otherwise the bracketed
+    // constructor name.
+    uint32_t count;
+    free(inspect_entries(obj, options->show_hidden, &count));
+    if (!count || pending_exception != TSV_HOLE)
+      return depth;
+    line->len = start;
+    put_unit(line, '[');
+    put_str(line, label ? label : ascii("Object"));
+    put_unit(line, ']');
+    return depth - 1;
+  }
   if (depth > options->depth_limit &&
       (!table || table->count || obj->properties.count)) {
     if (class || regexp)
@@ -1188,7 +1228,8 @@ static unsigned inspect_object(console_line *line, tsv value,
         entries[used++] = entries[i];
     count = used;
   }
-  if ((class || wrapped || regexp || date || error_stack) && !count) {
+  if ((class || function || wrapped || regexp || date || error_stack) &&
+      !count) {
     free(entries);
     return depth;
   }

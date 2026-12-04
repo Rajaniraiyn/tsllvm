@@ -22,7 +22,6 @@ mod bindings;
 mod calls;
 mod classes;
 mod closures;
-mod console_format;
 mod direct_calls;
 mod disposal;
 mod dynamic_function;
