@@ -49,9 +49,9 @@ static RT_COLD_PATH tsv get_literal_miss(tsv receiver, tsv key,
 // Everything after the own-plan check: prototype and polymorphic plans, the
 // slot prediction and the generic lookup. Out of line, so the entry below is
 // small enough for LLVM to inline at every literal read.
-static __attribute__((noinline)) tsv get_literal_slow(
-    tsobject *obj, tsv receiver, tsv key, tsliteral_read_cache *cache,
-    const uint64_t *atom) {
+static __attribute__((noinline)) tsv
+get_literal_slow(tsobject *obj, tsv receiver, tsv key,
+                 tsliteral_read_cache *cache, const uint64_t *atom) {
   for (size_t i = 0; i < TSLLVM_LITERAL_READ_ADDITIONAL; ++i) {
     tsliteral_read_entry entry = cache->additional[i];
     if (!entry.plan)
