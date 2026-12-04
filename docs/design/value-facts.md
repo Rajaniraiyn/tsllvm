@@ -285,6 +285,26 @@ checksum. These measurements cover bounded expression bodies with
 observable results, so they inform clone costs before extending
 specialization across effects or loop boundaries.
 
+Every hint family (scalar, property slot, element kind, enum category)
+registers a lie generator in `crates/tsllvm-frontend/src/hints.rs`. A unit
+test fails for a family without one. `TSLLVM_HINTS=lie` applies all of
+them, and `TSLLVM_HINTS=lie:<family>` applies one, so a regression points at
+its family. A new family, such as receiver class, discriminant set or
+comment annotations, lands with its lie generator.
+
+The bench job gates typed builds against their erased JavaScript
+(principle 6). `bench/typed/` holds annotated copies of `class-layout`,
+Octane Richards and DeltaBlue. `mise run bench:typed-check` strips each copy
+with Node's `module.stripTypeScriptTypes` and requires the result to equal the
+pinned JavaScript after whitespace normalization, so the erased build compiles
+the same source as the JavaScript benchmark. For these copies and
+`annotated-arithmetic`, the job fails in either encoding in four cases. The
+annotated median may be at most the larger of 2% and the erased p95 spread
+slower. The lying-hint median, and the annotated median under forced misses,
+may be at most 6% slower. The annotated executable may be at most 1% larger.
+Every build must print Node's output. The bounds and the first measurements
+are in [research/measurements.md](../../research/measurements.md#typescript-gate-and-guard-miss-counter).
+
 The MLIR pass qualification benchmark uses one pipeline baseline with
 the current local promotion and compares one change at a time. It removes
 `mem2reg`, adds `sroa` ahead of promotion, adds either `inline` or `sccp`
