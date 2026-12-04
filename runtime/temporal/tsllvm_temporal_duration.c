@@ -1,4 +1,4 @@
-// Included by tsllvm_rt.c after the ordinary object and coercion operations.
+// Included by tsllvm_temporal.c after the Temporal option readers.
 #include "Duration.h"
 
 #define DURATION_FIELDS(FIELD)                                                 \
@@ -340,13 +340,8 @@ static tsv temporal_duration_string(tsv receiver, tsv options) {
   temporal_rs_Duration_to_string_result result =
       temporal_rs_Duration_to_string(native_duration, format, write);
   temporal_rs_Duration_destroy(native_duration);
-  tsv value =
-      result.is_ok
-          ? from_str(str_from_ascii(diplomat_buffer_write_get_bytes(write),
-                                    diplomat_buffer_write_len(write)))
-          : range_error("Invalid duration formatting options");
-  diplomat_buffer_write_destroy(write);
-  return value;
+  return temporal_write_string(write, result.is_ok,
+                               "Invalid duration formatting options");
 }
 
 DURATION_NATIVE(to_string) {

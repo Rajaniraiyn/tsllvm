@@ -345,13 +345,8 @@ static tsv temporal_instant_string(tsv receiver, tsv options) {
           native_instant, zone, format, provider, write);
   temporal_rs_Instant_destroy(native_instant);
   temporal_rs_Provider_destroy(provider);
-  tsv value =
-      result.is_ok
-          ? from_str(str_from_ascii(diplomat_buffer_write_get_bytes(write),
-                                    diplomat_buffer_write_len(write)))
-          : range_error("Invalid instant formatting options");
-  diplomat_buffer_write_destroy(write);
-  return value;
+  return temporal_write_string(write, result.is_ok,
+                               "Invalid instant formatting options");
 }
 
 INSTANT_NATIVE(to_string) {

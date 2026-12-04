@@ -379,13 +379,8 @@ static tsv temporal_time_string(tsv receiver, tsv options) {
   temporal_rs_PlainTime_to_ixdtf_string_result result =
       temporal_rs_PlainTime_to_ixdtf_string(native_time, format, write);
   temporal_rs_PlainTime_destroy(native_time);
-  tsv value =
-      result.is_ok
-          ? from_str(str_from_ascii(diplomat_buffer_write_get_bytes(write),
-                                    diplomat_buffer_write_len(write)))
-          : range_error("Invalid time formatting options");
-  diplomat_buffer_write_destroy(write);
-  return value;
+  return temporal_write_string(write, result.is_ok,
+                               "Invalid time formatting options");
 }
 
 TIME_NATIVE(to_string) {
