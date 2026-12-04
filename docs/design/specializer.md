@@ -192,7 +192,7 @@ The difftest matrix runs with hints off, on and lie (principle 5). A CI job adds
 
 The inliner's reason covers two cases. In the first, the callee is large: `object_get_literal`, `object_get`, `construct` and `array_method`. The fix is rule 1: split the entry.
 
-In the second, the callee is small but the caller is huge: `tsllvm_rt_truthy` at 23 instructions and `stack_leave` at 27 are `TooCostly` at about 1,400 to 1,600 sites each, mostly in survey programs. Module-scope functions of large bundles exceed the caller limits. Raising the threshold does not fix this. The fix is in the front end: split module initialization into functions of bounded size so that each gets its own inlining budget.
+In the second, the callee is small but the caller is huge: `tsllvm_rt_truthy` at 23 instructions and `stack_leave` at 27 are `TooCostly` at 5,024 and 4,419 sites, mostly in survey programs. A 23-instruction callee is under the threshold on its own, so these sites point to callers that have exhausted their budget. The census does not yet record the caller's size, so the next census change adds it before acting. If large module-scope functions of bundles are confirmed as the callers, raising the threshold does not fix this. The fix is in the front end: split module initialization into functions of bounded size so that each gets its own inlining budget.
 
 ## 7. Related systems: what we take and reject
 
