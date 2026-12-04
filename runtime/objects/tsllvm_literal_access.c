@@ -77,10 +77,36 @@ RT_INLINE tsv get_literal(tsv receiver, tsv key, tsliteral_read_cache *cache,
   return get_literal_miss(receiver, key, cache, atom, true);
 }
 
+// The generic entry keeps only the own-plan check and the read; the rest is
+// one out-of-line call. Saving fewer registers on every hit made the erased
+// Octane builds 4-10% faster. The hinted entry below keeps the whole lookup
+// inline: with the slot hint as an argument of a split entry, the annotated
+// build lost that gain on Richards (jsc) and fell 7.7% behind erased.
+static __attribute__((noinline)) tsv
+get_literal_rest(tsobject *obj, tsv receiver, tsv key,
+                 tsliteral_read_cache *cache, const uint64_t *atom) {
+  for (size_t i = 0; i < TSLLVM_LITERAL_READ_ADDITIONAL; ++i) {
+    tsliteral_read_entry entry = cache->additional[i];
+    if (!entry.plan)
+      break;
+    const tsobject *holder = literal_holder(obj, entry);
+    if (holder)
+      return read_literal_slot(holder, entry.plan);
+  }
+  return get_literal_miss(receiver, key, cache, atom, true);
+}
+
 tsv tsllvm_rt_object_get_literal(tsv receiver, tsv key,
                                  tsliteral_read_cache *cache,
                                  const uint64_t *atom) {
-  return get_literal(receiver, key, cache, atom, UINT64_MAX);
+  tsobject *obj = literal_cache_object(receiver);
+  if (!obj)
+    return get_literal_miss(receiver, key, cache, atom, false);
+  uint64_t plan = cache->own;
+  if (__builtin_expect_with_probability(property_plan_matches(obj, plan), 1,
+                                        2000.0 / 2001.0))
+    return read_literal_slot(obj, plan);
+  return get_literal_rest(obj, receiver, key, cache, atom);
 }
 
 tsv tsllvm_rt_object_get_hinted(tsv receiver, tsv key,

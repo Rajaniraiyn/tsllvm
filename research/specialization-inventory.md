@@ -6,7 +6,7 @@ Line counts cover the bespoke logic only, not whole files, unless the whole file
 
 Each row has one class:
 
-- **S**: a specialization next to a general path. The general mechanism should be able to produce it, and it can be deleted once it does.
+- **S**: a specialization next to a general path. It is deleted only when the general mechanism reproduces its code and the measurement holds. Until then it stays, with the measurement that justifies it and the blocker that stops the general mechanism.
 - **R**: a reachability or link-demand decision (closed-world pruning). Its general replacement is a build-time realm snapshot plus property-level dead-code elimination, not LLVM specialization.
 - **O**: the only implementation, staged at build time: AOT `eval`, the `Function` constructor, RegExp literals. These are not fast paths. Build-time execution would subsume them only once the compiler can run its own front end on constant source, so they stay.
 - **L**: a heap layout or representation choice that LLVM cannot make (native-typed cells, captures by value). These stay as producers of facts.
@@ -23,7 +23,7 @@ Each row has one class:
 | Runtime (bespoke entry points and duplicates) | 28 | 1,452 | 1,177 | – | – | 275 | – |
 | **Total** | **120** | **17,497** | **9,548** | **1,650** | **3,540** | **587** | **70** |
 
-"Other" counts diagnostics and target policy. The backend S column includes the 227 lines of ScalarBindings unboxing, which is only partly reachable by LLVM (S/L). **S** is the deletion target: 9,548 lines in 90 rows. The #1054 gate, "half of the inventoried bespoke paths", is read here as half of class S by lines.
+"Other" counts diagnostics and target policy. The backend S column includes the 227 lines of ScalarBindings unboxing, which is only partly reachable by LLVM (S/L). **S** is the set to classify, 9,548 lines in 90 rows: each row is either deleted because the general mechanism reproduces it, or kept with its measurement and blocker.
 
 The five largest S rows:
 
@@ -156,7 +156,7 @@ Fact producers. These are not deleted: they feed facts. Under GM they emit IR fa
 | console/tsllvm_console.c:569-606 | 38 | S | `console_one` per-kind printer | Kind | Inlined `format_args` with `count == 1` |
 | core/tsllvm_element_hints.c:2-22 | 21 | S | `get_elements_hinted` | Predicted kind | Inlined `object_get` plus kind guard |
 | objects/tsllvm_dense_access.c:1-67 | 67 | S | Number and int32 key get/set variants | Key representation | Inlinable `object_get` with a range fact |
-| objects/tsllvm_literal_access.c:1-139 | 139 | S | Per-site literal inline caches | Immutable shape IDs | A run-time cache; legitimate. Its guard could become IR shape facts |
+| objects/tsllvm_literal_access.c:1-139 | 139 | S | Per-site literal inline caches; a separate `tsllvm_rt_object_get_hinted` entry for TypeScript slot hints | Immutable shape IDs | A run-time cache; legitimate. Its guard could become IR shape facts. **Kept:** the hinted entry. Passing the hint as a constant argument of the split generic entry left annotated Octane Richards (jsc) 7.7% behind erased in CI ([#1056](https://github.com/Rajaniraiyn/tsllvm/pull/1056)). Blocker: the hint branch stays in the shared out-of-line rest when IPSCCP cannot fold it. |
 | objects/tsllvm_property_plan.c:1-103 | 103 | S | One-word plans and the shared read table | Immutable shapes | Same |
 | objects/tsllvm_stable_own_data.c:1-33 | 33 | S | Stable own data snapshot | Frozen value | `!invariant.load` or a guard in IR |
 | objects/tsllvm_objects.c:1302-1333; tsllvm_rt.c:400-416 | 49 | S | `invoke`, `invoke_inline`, `invoke_known` | Known entry | One inlinable invoke plus guarded devirtualization |
